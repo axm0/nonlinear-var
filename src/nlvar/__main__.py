@@ -1,4 +1,4 @@
-"""Command line: python -m nlvar {fetch,label,train,study,validate,backtest,figures}"""
+"""Command line: python -m nlvar {fetch,label,train,study,validate,backtest,explain,figures}"""
 
 import argparse
 import json
@@ -6,9 +6,10 @@ import time
 from pathlib import Path
 
 import numpy as np
+import polars as pl
 import torch
 
-from . import book, data, pde, surrogate, var
+from . import book, data, pde, report, surrogate, var
 
 RESULTS = Path("results")
 KIND = {name: kind for kind, name in surrogate.KINDS.items()}
@@ -23,6 +24,8 @@ def record(name, payload):
 def label(args):
     """Price the training and test sets with the PDE."""
     for kind, name in surrogate.KINDS.items():
+        if args.kind and name != args.kind:
+            continue
         for part, size, seed in (("train", args.samples, 1), ("test", 2**14, 99)):
             z = surrogate.sample(kind, size, seed)
             np.savez(data.DATA / f"{name}_{part}.npz", z=z, y=surrogate.label(kind, z)[0])
@@ -78,54 +81,69 @@ def split(shocks):
     return shocks[..., :names], shocks[..., names:]
 
 
+def accuracy(risk, margins):
+    """VaR and ES errors of each method against full revaluation."""
+    full = np.array(risk["full"])
+    out = {"mean_full_var": full[:, 0].mean()}
+    for method in ("surrogate", "screened", "taylor"):
+        gap = np.abs(np.array(risk[method]) / full - 1)
+        out[method] = {"var_error_mean": gap[:, 0].mean(), "var_error_max": gap[:, 0].max(),
+                       "es_error_mean": gap[:, 1].mean(), "es_error_max": gap[:, 1].max()}
+    gap = np.abs(np.array(risk["screened"]) / full - 1)
+    out["screened"]["dates_exact"] = int((gap < 1e-9).all(1).sum())
+    out["screened"]["min_margin"] = float(np.min(margins))
+    return out
+
+
 def validate(args):
-    """Surrogate, screened, and Taylor VaR against full PDE revaluation on the same dates."""
+    """Surrogate, screened, and Taylor VaR against full PDE revaluation on the same dates.
+
+    Scored on the whole book and on the stock options alone, because the index variance swaps
+    have a closed form and carry much of the risk.
+    """
     nets = surrogate.load()
 
     def fast(kind, *inputs):
         return surrogate.price(nets, kind, *inputs)
 
-    _, state, shocks = market()
+    dates, state, shocks = market()
     days = np.linspace(var.WINDOW, len(shocks) - 1, args.dates).astype(int)
-    out = {k: [] for k in ("full", "surrogate", "screened", "taylor")}
-    clock = dict.fromkeys(out, 0.0)
-    margins = []
+    books = {"book": slice(None), "stock_options": slice(0, -len(book.VARIANCE_SWAPS))}
+    methods = {
+        "full": lambda *x: book.pnl(book.full_pricer, *x),
+        "surrogate": lambda *x: book.pnl(fast, *x),
+        "taylor": lambda *x: book.taylor_pnl(book.full_pricer, *x),
+    }
+    risk = {b: {m: [] for m in (*methods, "screened")} for b in books}
+    margins = {b: [] for b in books}
+    clock = dict.fromkeys((*methods, "screened"), 0.0)
     book.pnl(book.full_pricer, state.at([days[0]]), *split(shocks[None, :2]))  # compile
     for day in days:
-        here = state.at([day])
-        ret, dvol = split(var.scenarios(shocks, day)[None])
-        start = time.perf_counter()
-        out["full"].append(var.tail(book.pnl(book.full_pricer, here, ret, dvol).sum(-1)[0]))
-        clock["full"] += time.perf_counter() - start
-        start = time.perf_counter()
-        out["surrogate"].append(var.tail(book.pnl(fast, here, ret, dvol).sum(-1)[0]))
-        clock["surrogate"] += time.perf_counter() - start
-        start = time.perf_counter()
-        *risk, margin = var.screened_tail(fast, here, ret, dvol)
-        out["screened"].append(tuple(risk))
-        margins.append(margin)
-        clock["screened"] += time.perf_counter() - start
-        start = time.perf_counter()
-        out["taylor"].append(
-            var.tail(book.taylor_pnl(book.full_pricer, here, ret, dvol).sum(-1)[0]))
-        clock["taylor"] += time.perf_counter() - start
-    full = np.array(out["full"])
-    report = {"dates": len(days), "scenarios": var.WINDOW, "positions": book.POSITIONS,
-              "mean_full_var": full[:, 0].mean(),
-              "ms_per_date_full": 1e3 * clock["full"] / len(days)}
-    for method in ("surrogate", "screened", "taylor"):
-        gap = np.abs(np.array(out[method]) / full - 1)
-        report[method] = {
-            "ms_per_date": 1e3 * clock[method] / len(days),
-            "speedup": clock["full"] / clock[method],
-            "var_error_mean": gap[:, 0].mean(), "var_error_max": gap[:, 0].max(),
-            "es_error_mean": gap[:, 1].mean(), "es_error_max": gap[:, 1].max(),
-        }
-    report["screened"]["dates_exact"] = int(
-        (np.abs(np.array(out["screened"]) / full - 1) < 1e-9).all(1).sum())
-    report["screened"]["min_margin"] = float(np.min(margins))
-    np.savez(data.DATA / "validate.npz", **{k: np.array(v) for k, v in out.items()})
-    record("validate", report)
+        inputs = (state.at([day]), *split(var.scenarios(shocks, day)[None]))
+        for name, run in methods.items():
+            start = time.perf_counter()
+            pnl = run(*inputs)[0]
+            clock[name] += time.perf_counter() - start
+            for b, legs in books.items():
+                risk[b][name].append(var.tail(pnl[:, legs].sum(-1)))
+        for b, legs in books.items():
+            start = time.perf_counter()
+            *tail, margin = var.screened_tail(fast, *inputs, legs=legs)
+            clock["screened"] += (time.perf_counter() - start) / len(books)
+            risk[b]["screened"].append(tuple(tail))
+            margins[b].append(margin)
+    by_date = {"date": dates[days]}
+    for b, columns in (("book", "{}_{}"), ("stock_options", "{}_{}_stock_options")):
+        for method, values in risk[b].items():
+            by_date |= {columns.format(r, method): np.array(values)[:, i]
+                        for i, r in enumerate(("var", "es"))}
+    pl.DataFrame(by_date).write_csv(RESULTS / "validate_dates.csv", float_precision=4)
+    record("validate", {
+        "dates": len(days), "scenarios": var.WINDOW, "positions": book.POSITIONS,
+        "ms_per_date": {m: 1e3 * t / len(days) for m, t in clock.items()},
+        "speedup": {m: clock["full"] / t for m, t in clock.items() if m != "full"},
+        **{b: accuracy(risk[b], margins[b]) for b in books},
+    })
 
 
 def backtest(_):
@@ -166,15 +184,44 @@ def backtest(_):
             "mean_var": values[:, 0].mean(),
             "loss_over_es_on_exceptions": float((-realised[hits] / values[hits, 1]).mean()),
         }
-    np.savez(data.DATA / "backtest.npz", dates=dates[days + 1], realised=realised,
-             **{f"var_{k}": v[:, 0] for k, v in risk.items()})
+    daily = {"date": dates[days + 1], "pnl": realised}
+    for name, values in risk.items():
+        daily |= {f"var_{name}": values[:, 0], f"es_{name}": values[:, 1]}
+    RESULTS.mkdir(exist_ok=True)
+    pl.DataFrame(daily).write_csv(RESULTS / "backtest_daily.csv", float_precision=2)
     record("backtest", report)
+
+
+def explain(args):
+    """Greeks, stress grid, VaR contributions, and the largest one-day VaR moves."""
+    dates, state, shocks = market()
+    nets = surrogate.load()
+
+    def fast(kind, *inputs):
+        return surrogate.price(nets, kind, *inputs)
+
+    last = int(np.searchsorted(dates, np.datetime64(args.date))) if args.date else len(shocks)
+    here = state.at([last])
+    grid = report.stress(book.full_pricer, here)
+    daily = pl.read_csv(RESULTS / "backtest_daily.csv")["var_filtered"].to_numpy()
+    jumps = np.argsort(-np.abs(np.diff(daily)))[: args.moves] + var.WINDOW
+    record("explain", {
+        "date": str(dates[last]),
+        "greeks": report.greeks(book.full_pricer, here),
+        "stress": {f"{s:+.0%} spot": {f"{v:+.0%} vol": round(float(grid[i, j]))
+                                      for j, v in enumerate(report.VOL_SHOCKS)}
+                   for i, s in enumerate(report.SPOT_SHOCKS)},
+        "var_by_name": report.contributions(fast, here, var.scenarios(shocks, last)),
+        "largest_moves": [{"from": str(dates[d]), "to": str(dates[d + 1]),
+                           **report.explain(fast, state, shocks, d, d + 1)}
+                          for d in map(int, jumps)],
+    })
 
 
 def figures(_):
     from .figures import draw
 
-    draw(data.DATA, Path("docs"))
+    draw(RESULTS, Path("docs"))
 
 
 def main():
@@ -183,6 +230,7 @@ def main():
     commands.add_parser("fetch").set_defaults(run=lambda _: print(data.fetch()))
     sub = commands.add_parser("label")
     sub.add_argument("--samples", type=int, default=2**18)
+    sub.add_argument("--kind", choices=KIND)
     sub.set_defaults(run=label)
     sub = commands.add_parser("train")
     sub.add_argument("kind", choices=KIND)
@@ -197,6 +245,10 @@ def main():
     sub.add_argument("--dates", type=int, default=100)
     sub.set_defaults(run=validate)
     commands.add_parser("backtest").set_defaults(run=backtest)
+    sub = commands.add_parser("explain")
+    sub.add_argument("--date", help="YYYY-MM-DD, default the last date")
+    sub.add_argument("--moves", type=int, default=5)
+    sub.set_defaults(run=explain)
     commands.add_parser("figures").set_defaults(run=figures)
     args = parser.parse_args()
     args.run(args)

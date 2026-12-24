@@ -1,10 +1,10 @@
-"""README figures, drawn from saved validation and backtest arrays."""
+"""README figures, drawn from the saved validation and backtest tables."""
 
 import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
+import polars as pl  # noqa: E402
 
 INK, MUTED, BLUE, ORANGE = "#1f2933", "#7b8794", "#2563a8", "#d9622b"
 
@@ -19,8 +19,9 @@ def _style(ax):
 
 def draw(source, target):
     target.mkdir(exist_ok=True)
-    run = np.load(source / "backtest.npz")
-    dates, pnl, risk = run["dates"], run["realised"] / 1e3, run["var_filtered"] / 1e3
+    run = pl.read_csv(source / "backtest_daily.csv", try_parse_dates=True)
+    dates, pnl, risk = (run[c].to_numpy() for c in ("date", "pnl", "var_filtered"))
+    pnl, risk = pnl / 1e3, risk / 1e3
     hit = pnl < -risk
     fig, ax = plt.subplots(figsize=(10, 4), dpi=160)
     ax.plot(dates, pnl, color=MUTED, linewidth=0.6, label="Next-day P&L")
@@ -34,12 +35,12 @@ def draw(source, target):
     fig.tight_layout()
     fig.savefig(target / "backtest.png")
 
-    check = np.load(source / "validate.npz")
-    full = check["full"][:, 0]
+    check = pl.read_csv(source / "validate_dates.csv", try_parse_dates=True)
+    full = check["var_full"].to_numpy()
     fig, ax = plt.subplots(figsize=(10, 3.4), dpi=160)
     for name, colour, text in (("taylor", ORANGE, "Delta-gamma-vega-theta"),
                                ("surrogate", BLUE, "Neural surrogate")):
-        error = 100 * (check[name][:, 0] / full - 1)
+        error = 100 * (check[f"var_{name}"].to_numpy() / full - 1)
         ax.scatter(full / 1e3, error, s=18, color=colour, label=text, alpha=0.85, linewidth=0)
     ax.axhline(0, color=INK, linewidth=0.8)
     ax.set_xlabel("Full-revaluation 99% VaR, thousand dollars", color=INK, fontsize=9)

@@ -12,10 +12,13 @@ ES_COUNT = 12  # worst 2.5% of 500 scenarios, rounded down: 97.5% expected short
 
 
 def ewma_vol(x, decay=DECAY, warmup=60):
-    """Volatility known before each day: element t uses observations up to t - 1."""
-    var = np.empty_like(x)
+    """Volatility known before each day: element t uses observations up to t - 1.
+
+    One element longer than x, so the last entry is the forecast for the next day.
+    """
+    var = np.empty((len(x) + 1, *x.shape[1:]))
     var[: warmup + 1] = np.square(x[:warmup]).mean(0)
-    for t in range(warmup + 1, len(x)):
+    for t in range(warmup + 1, len(var)):
         var[t] = decay * var[t - 1] + (1 - decay) * np.square(x[t - 1])
     return np.sqrt(var)
 
@@ -33,19 +36,19 @@ def tail(pnl):
     return -worst[..., VAR_RANK - 1], -worst.mean(-1)
 
 
-def screened_tail(fast, state, ret, dvol, budget=25):
+def screened_tail(fast, state, ret, dvol, budget=25, legs=slice(None)):
     """Exact tail risk for one date at a fraction of the cost.
 
     The fast pricer ranks every scenario and the PDE reprices only the `budget` worst. The
     result equals full revaluation whenever the true worst ES_COUNT scenarios are in that set.
     `margin` divides the gap between the tail boundary and the best excluded scenario
     by the largest fast-pricer error seen on the repriced set. Above 1, no excluded scenario
-    could enter the tail unless its error were worse than any observed.
+    could enter the tail unless its error were worse than any observed. `legs` selects positions.
     """
-    rough = book.pnl(fast, state, ret, dvol).sum(-1)[0]
+    rough = book.pnl(fast, state, ret, dvol)[..., legs].sum(-1)[0]
     order = np.argsort(rough)
     keep = order[:budget]
-    exact = book.pnl(book.full_pricer, state, ret[:, keep], dvol[:, keep]).sum(-1)[0]
+    exact = book.pnl(book.full_pricer, state, ret[:, keep], dvol[:, keep])[..., legs].sum(-1)[0]
     boundary = np.sort(exact)[ES_COUNT - 1]
     margin = (rough[order[budget]] - boundary) / np.abs(exact - rough[keep]).max()
     return (*tail(exact), margin)

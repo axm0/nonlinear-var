@@ -11,10 +11,14 @@ project keeps the full-revaluation answer and removes most of the work.
 
 | 100 dates, 2017 to 2026, 500 scenarios each | Time per date | Mean VaR error | Worst VaR error |
 |---|---:|---:|---:|
-| Full PDE revaluation | 3,335 ms | reference | reference |
-| Delta-gamma-vega-theta | 129 ms | 8.2% | 37.4% |
-| Neural surrogate alone | 22 ms | 0.21% | 1.07% |
-| **Surrogate screen, then PDE on the worst 25** | **275 ms** | **0, on all 100 dates** | **0** |
+| Full PDE revaluation | 3,048 ms | reference | reference |
+| Delta-gamma-vega-theta | 131 ms | 8.2% | 37.4% |
+| Neural surrogate alone | 20 ms | 0.27% | 1.54% |
+| **Surrogate screen, then PDE on the worst 25** | **267 ms, 11.4x faster** | **0, on all 100 dates** | **0** |
+
+Index variance swaps have a closed form and carry much of the risk, which flatters every method.
+On the stock options alone the Greeks expansion is off by 13.8% on average and 55.9% at worst, the
+surrogate by 0.45% and 1.39%, and the screened result is still exact on all 100 dates.
 
 Timings are from an Apple M4 Max using all CPU cores for every method.
 
@@ -22,7 +26,7 @@ Timings are from an Apple M4 Max using all CPU cores for every method.
 
 ## Backtest
 
-The surrogate priced 123 million options in 29 seconds, which makes a daily backtest practical:
+The surrogate priced 123 million options in 27 seconds, which makes a daily backtest practical:
 2,450 trading days from March 2017 to December 2026, each with its own 500 scenarios.
 
 | 99% one-day VaR | Exceptions | Rate | Kupiec p | Christoffersen p | Mean VaR |
@@ -52,15 +56,38 @@ It does not fix the size of the misses. On the 21 exception days the loss averag
 3. **Surrogate.** Because the solver reproduces the surface, the European part of an American
    option is already known in closed form. The network learns only the early-exercise premium. For
    knock-outs it learns the gap to the Reiner-Rubinstein formula. Mean error on 16,384 unseen
-   contracts is 0.07 to 0.24 basis points of spot.
+   contracts is 0.07 to 0.36 basis points of spot. It is largest close to the barrier.
 4. **Screen.** The surrogate ranks all 500 scenarios and the PDE reprices the worst 25. Each run
    also reports a margin: the distance from the tail to the best excluded scenario, divided by
    the largest surrogate error seen on the repriced set. The smallest margin over the 100 dates
-   was 7.3. It is a diagnostic, not a proof, because errors on excluded scenarios are not
+   was 5.4, or 3.8 for the stock options alone. It is a diagnostic, not a proof, because errors on excluded scenarios are not
    observed.
 5. **Scenarios.** Joint one-day shocks to spot and volatility for AAPL, AMZN, GOOG, GS, IBM, and
    SPX, rescaled by the ratio of today's EWMA volatility to the volatility on the day of the
    shock. Only past data is used.
+
+6. **Report.** `nlvar explain` gives Greeks, a spot and volatility stress grid, VaR by name, and
+   the reasons VaR moved between two dates. Changing the market, the scenario window, and the
+   volatility scaling in a different order gives a different split, so the report averages over all
+   six orders. The parts always add up.
+
+The formulas, choices, and a sampling bug that hid from the first test set are in
+[docs/method.md](docs/method.md).
+
+## Why VaR moved
+
+| Change in VaR | Before | After | Market | New scenarios | Volatility scaling |
+|---|---:|---:|---:|---:|---:|
+| 2025-04-08 to 04-09 | $62,817 | $168,733 | +$34,171 | +$8,412 | +$63,333 |
+| 2026-07-13 to 07-14 | $83,730 | $172,049 | +$3,136 | +$7,033 | +$78,149 |
+| 2020-04-03 to 04-06 | $340,498 | $427,833 | +$45,426 | $0 | +$41,910 |
+
+## Data
+
+The trained networks, daily VaR and P&L, and every validation result are in this repository.
+Cboe volatility, index, and T-bill data download automatically. Stock prices are TradingView
+exports, which I cannot republish. [docs/data.md](docs/data.md) has the source of every series,
+export steps, checksums, and cleaning rules.
 
 ## Are PDE derivatives worth buying?
 
@@ -88,22 +115,26 @@ At the larger budget slopes won. At the smaller one the result was mixed. This i
 
 ## Run it
 
-Prices for the five stocks come from daily TradingView CSV exports placed in
-`data/tradingview/`. Those files are not included. Cboe data downloads automatically.
+The tests use the included networks and need no market data. To rerun the rest, put the five price
+files in `data/tradingview/` as described in [docs/data.md](docs/data.md).
 
 ```sh
 uv sync
-uv run pytest                       # needs no market data
+uv run pytest
 uv run python -m nlvar fetch
-uv run python -m nlvar label        # PDE training prices, about 2 minutes
-for k in american_put american_call knock_out_put; do uv run python -m nlvar train $k; done
 uv run python -m nlvar validate     # surrogate, screen, and Greeks against full PDE
 uv run python -m nlvar backtest
+uv run python -m nlvar explain --date 2025-04-09
 uv run python -m nlvar study
 uv run python -m nlvar figures
+
+# Optional: train the networks again
+uv run python -m nlvar label
+for k in american_put american_call knock_out_put; do uv run python -m nlvar train $k; done
 ```
 
-Results are saved in `results/`. The tests check the solver against published American option
+Results are saved in `results/`. The tests check the included networks against the PDE on new
+contracts, and the solver against published American option
 values, put-call symmetry, Reiner-Rubinstein barriers, and the implied surface itself, and check
 that no scenario uses future data.
 

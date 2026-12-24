@@ -21,7 +21,7 @@ from . import pde
 from .closed_form import european, implied_sd, knock_out_put
 from .surface import STOCK
 
-MODELS = Path("data/models")
+MODELS = Path("models")
 KINDS = {pde.PUT: "american_put", pde.CALL: "american_call", pde.KO_PUT: "knock_out_put"}
 # Transformed inputs: ln K, sqrt T, ln sqrt v0, ln sqrt vinf, r, q
 LOW = np.array([-0.5, np.sqrt(2 / 252), np.log(0.05), np.log(0.12), 0.0, 0.0])
@@ -58,8 +58,11 @@ def residual(kind, z):
 def sample(kind, n, seed):
     low, high = bounds(kind)
     points = qmc.Sobol(6, seed=seed).random(n)
-    if kind == pde.KO_PUT:  # half the points crowd towards the barrier, where curvature is worst
-        points[::2, 0] = 1 - (1 - points[::2, 0]) ** 3
+    if kind == pde.KO_PUT:
+        # Half the points crowd towards the barrier, where curvature is worst. Choose them at
+        # random: every second Sobol point covers only half of some other dimension.
+        crowd = np.random.default_rng(seed).random(n) < 0.5
+        points[crowd, 0] = 1 - (1 - points[crowd, 0]) ** 3
     return low + points * (high - low)
 
 

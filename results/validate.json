@@ -2,32 +2,61 @@
  "dates": 100,
  "scenarios": 500,
  "positions": 52,
- "mean_full_var": 64923.71787067918,
- "ms_per_date_full": 3334.6152662389795,
- "surrogate": {
-  "ms_per_date": 22.015438779781107,
-  "speedup": 151.46712720990496,
-  "var_error_mean": 0.002060247766096531,
-  "var_error_max": 0.010689271063843653,
-  "es_error_mean": 0.0010954926226251704,
-  "es_error_max": 0.006444496862171745
+ "ms_per_date": {
+  "full": 3048.4243666782277,
+  "surrogate": 20.318494159146212,
+  "taylor": 131.17882256017765,
+  "screened": 267.2070212606923
  },
- "screened": {
-  "ms_per_date": 275.07635917922016,
-  "speedup": 12.122507641837668,
-  "var_error_mean": 0.0,
-  "var_error_max": 0.0,
-  "es_error_mean": 0.0,
-  "es_error_max": 0.0,
-  "dates_exact": 100,
-  "min_margin": 7.267097108369859
+ "speedup": {
+  "surrogate": 150.03200250969402,
+  "taylor": 23.23869285592785,
+  "screened": 11.408474044939585
  },
- "taylor": {
-  "ms_per_date": 128.84582626953488,
-  "speedup": 25.88066189480782,
-  "var_error_mean": 0.08222932706254146,
-  "var_error_max": 0.37369572386694494,
-  "es_error_mean": 0.0897976227781366,
-  "es_error_max": 0.6786066790824319
+ "book": {
+  "mean_full_var": 64923.71787067918,
+  "surrogate": {
+   "var_error_mean": 0.002733152830199823,
+   "var_error_max": 0.015434612497542188,
+   "es_error_mean": 0.0011575700550224854,
+   "es_error_max": 0.0044016817362921845
+  },
+  "screened": {
+   "var_error_mean": 0.0,
+   "var_error_max": 0.0,
+   "es_error_mean": 0.0,
+   "es_error_max": 0.0,
+   "dates_exact": 100,
+   "min_margin": 5.36372570169501
+  },
+  "taylor": {
+   "var_error_mean": 0.08222932706254146,
+   "var_error_max": 0.37369572386694494,
+   "es_error_mean": 0.0897976227781366,
+   "es_error_max": 0.6786066790824319
+  }
+ },
+ "stock_options": {
+  "mean_full_var": 40494.77485891737,
+  "surrogate": {
+   "var_error_mean": 0.004529863838856904,
+   "var_error_max": 0.013891735924779325,
+   "es_error_mean": 0.0016225216548436216,
+   "es_error_max": 0.008241998915473947
+  },
+  "screened": {
+   "var_error_mean": 0.0,
+   "var_error_max": 0.0,
+   "es_error_mean": 0.0,
+   "es_error_max": 0.0,
+   "dates_exact": 100,
+   "min_margin": 3.777335551510157
+  },
+  "taylor": {
+   "var_error_mean": 0.13761253110671343,
+   "var_error_max": 0.5592389938639819,
+   "es_error_mean": 0.14014489932374935,
+   "es_error_max": 0.9922231983141343
+  }
  }
 }
