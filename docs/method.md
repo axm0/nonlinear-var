@@ -17,7 +17,7 @@ $v_\infty$ is the trailing one-year median of 30-day variance.
 **Matching the Cboe index.** A VIX-style index squared is the price of a log contract, not
 at-the-money variance. The model's log-contract value is
 
-$$V(\theta)=2\int_0^\infty\frac{O(K)}{K^2}\,dK,$$
+$$V(\theta)=2\int_0^\infty\frac{O(K)}{K^2} dK,$$
 
 where $O$ is the out-of-the-money option. With a fixed skew, $V$ depends only on $\theta$, so one
 table converts the index to $\theta$ and prices every variance swap.
