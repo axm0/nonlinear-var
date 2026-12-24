@@ -1,0 +1,92 @@
+import numpy as np
+import pytest
+
+from nlvar import book, pde, surrogate, var
+from nlvar.data import NAMES
+
+STATE = book.State(np.full((1, len(NAMES)), 0.07), np.full((1, len(NAMES)), 0.08), np.array([0.04]))
+
+
+def shocks(n, scale=1.0, seed=0):
+    rng = np.random.default_rng(seed)
+    ret = 0.02 * scale * rng.standard_t(4, (1, n, len(NAMES)))
+    return ret, -1.5 * ret + 0.03 * scale * rng.standard_normal(ret.shape)
+
+
+def test_hedged_book_has_no_first_order_spot_risk():
+    flat = np.zeros((1, 1, len(NAMES)))
+    base = book.pnl(book.full_pricer, STATE, flat, flat)[0, 0]
+    up = book.pnl(book.full_pricer, STATE, flat + 1e-3, flat)[0, 0]
+    down = book.pnl(book.full_pricer, STATE, flat - 1e-3, flat)[0, 0]
+    slope = np.abs(up - down)[:-2] / 2e-3  # dollars per 100% move, on $1M of stock
+    assert np.isfinite(base).all()
+    assert slope.max() < 0.02 * book.NOTIONAL
+
+
+def test_taylor_agrees_with_full_revaluation_for_small_moves_only():
+    def gap(scale):
+        ret, dvol = shocks(40, scale)
+        exact = book.pnl(book.full_pricer, STATE, ret, dvol).sum(-1)
+        rough = book.taylor_pnl(book.full_pricer, STATE, ret, dvol).sum(-1)
+        return np.abs(exact - rough).max()
+
+    assert gap(0.1) < 0.02 * gap(2.0)
+
+
+def test_screening_recovers_the_exact_tail_from_a_noisy_pricer():
+    ret, dvol = shocks(200)
+    exact = var.tail(book.pnl(book.full_pricer, STATE, ret, dvol).sum(-1)[0])
+
+    def noisy(kind, strike, *rest):
+        return book.full_pricer(kind, strike, *rest) + 2e-5 * np.sin(40 * strike)
+
+    *screened, margin = var.screened_tail(noisy, STATE, ret, dvol, budget=40)
+    assert screened == pytest.approx(exact, rel=1e-12)
+    assert margin > 1
+
+
+def test_filtering_uses_only_the_past():
+    x = np.random.default_rng(1).standard_normal((700, 2))
+    changed = x.copy()
+    changed[600:] *= 50
+    np.testing.assert_array_equal(var.ewma_vol(x)[:601], var.ewma_vol(changed)[:601])
+    np.testing.assert_array_equal(var.scenarios(x, 600), var.scenarios(changed, 600))
+
+
+def test_filtered_scenarios_scale_with_current_volatility():
+    x = np.random.default_rng(2).standard_normal((900, 1))
+    x[800:] *= 3
+    assert var.scenarios(x, 899).std() > 2 * var.scenarios(x, 899, filtered=False).std()
+
+
+def test_tail_uses_order_statistics():
+    risk, shortfall = var.tail(-np.arange(500.0))
+    assert risk == 495
+    assert shortfall == np.arange(488, 500).mean()
+
+
+def test_kupiec_known_values():
+    hits = np.zeros(1000, bool)
+    hits[:10] = True
+    assert var.kupiec(hits) == (0.01, pytest.approx(1.0))
+    hits[:20] = True  # LR = 7.827
+    assert var.kupiec(hits)[1] == pytest.approx(0.00515, abs=2e-4)
+
+
+def test_christoffersen_flags_clusters_only():
+    spread, clustered = np.zeros(1000, bool), np.zeros(1000, bool)
+    spread[::100] = True
+    clustered[500:510] = True
+    assert var.christoffersen(spread) > 0.5
+    assert var.christoffersen(clustered) < 1e-6
+
+
+def test_training_improves_on_the_closed_form_and_keeps_bounds():
+    z = surrogate.sample(pde.PUT, 4096, 0)
+    net = surrogate.fit(pde.PUT, z, surrogate.label(pde.PUT, z)[0], steps=600, batch=512)
+    inputs = surrogate.physical(surrogate.sample(pde.PUT, 512, 5))
+    exact = pde.price(pde.PUT, *inputs, surrogate.STOCK)
+    learned = surrogate.price({pde.PUT: net}, pde.PUT, *inputs)
+    control = pde.price(pde.EURO_PUT, *inputs, surrogate.STOCK)
+    assert np.abs(learned - exact).mean() < 0.2 * np.abs(control - exact).mean()
+    assert (learned >= inputs[0] - 1).all()

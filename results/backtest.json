@@ -1,0 +1,25 @@
+{
+ "days": 2450,
+ "first": "2017-03-22",
+ "last": "2026-12-23",
+ "option_prices": 122745000,
+ "seconds": 29.47889154200675,
+ "filtered": {
+  "exceptions": 21,
+  "rate": 0.008571428571428572,
+  "kupiec_p": 0.4663045133610392,
+  "christoffersen_p": 0.1732433232040642,
+  "worst_250_days": 7,
+  "mean_var": 65065.64932365218,
+  "loss_over_es_on_exceptions": 1.583026722325133
+ },
+ "plain": {
+  "exceptions": 38,
+  "rate": 0.015510204081632653,
+  "kupiec_p": 0.011204002132238149,
+  "christoffersen_p": 1.5474265704546552e-05,
+  "worst_250_days": 11,
+  "mean_var": 79098.90012589507,
+  "loss_over_es_on_exceptions": 3.3128593271224323
+ }
+}

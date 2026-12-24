@@ -1,0 +1,33 @@
+{
+ "dates": 100,
+ "scenarios": 500,
+ "positions": 52,
+ "mean_full_var": 64923.71787067918,
+ "ms_per_date_full": 3334.6152662389795,
+ "surrogate": {
+  "ms_per_date": 22.015438779781107,
+  "speedup": 151.46712720990496,
+  "var_error_mean": 0.002060247766096531,
+  "var_error_max": 0.010689271063843653,
+  "es_error_mean": 0.0010954926226251704,
+  "es_error_max": 0.006444496862171745
+ },
+ "screened": {
+  "ms_per_date": 275.07635917922016,
+  "speedup": 12.122507641837668,
+  "var_error_mean": 0.0,
+  "var_error_max": 0.0,
+  "es_error_mean": 0.0,
+  "es_error_max": 0.0,
+  "dates_exact": 100,
+  "min_margin": 7.267097108369859
+ },
+ "taylor": {
+  "ms_per_date": 128.84582626953488,
+  "speedup": 25.88066189480782,
+  "var_error_mean": 0.08222932706254146,
+  "var_error_max": 0.37369572386694494,
+  "es_error_mean": 0.0897976227781366,
+  "es_error_max": 0.6786066790824319
+ }
+}
