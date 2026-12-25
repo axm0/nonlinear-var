@@ -1,5 +1,7 @@
 """Filtered historical simulation, screened full revaluation, and VaR backtests."""
 
+from typing import NamedTuple
+
 import numpy as np
 from scipy.stats import chi2
 
@@ -52,6 +54,42 @@ def screened_tail(fast, state, ret, dvol, budget=25, legs=slice(None)):
     boundary = np.sort(exact)[ES_COUNT - 1]
     margin = (rough[order[budget]] - boundary) / np.abs(exact - rough[keep]).max()
     return (*tail(exact), margin)
+
+
+class Settled(NamedTuple):
+    var: float
+    es: float
+    margin: float  # infinite after full revaluation or with no error seen
+    repriced: int  # scenarios valued with the PDE
+
+
+def settle(rough, reprice, budget=25, threshold=2.0, checks=0, second=None, seed=0):
+    """Reprice scenarios until no excluded one is close enough to the tail to matter.
+
+    `rough` is the fast P&L of every scenario and `reprice(rows)` returns the exact P&L of some.
+    Start with the `budget` worst by `rough`, the `budget` worst by `second` if given, and
+    `checks` drawn at random from the rest. Then reprice every scenario whose rough P&L is less
+    than `threshold` times the largest error seen so far above the tail boundary, and repeat
+    until there are none. The end point is a margin of at least `threshold`, or full revaluation.
+    """
+    done = np.zeros(len(rough), bool)
+    exact = np.empty(len(rough))
+    todo = np.zeros(len(rough), bool)
+    todo[np.argsort(rough)[:budget]] = True
+    if second is not None:
+        todo[np.argsort(second)[:budget]] = True
+    if checks:
+        rest = np.flatnonzero(~todo)
+        rng = np.random.default_rng(seed)
+        todo[rng.choice(rest, min(checks, len(rest)), replace=False)] = True
+    while todo.any():
+        exact[todo] = reprice(np.flatnonzero(todo))
+        done |= todo
+        boundary = np.sort(exact[done])[ES_COUNT - 1]
+        error = np.abs(exact[done] - rough[done]).max()
+        todo = ~done & (rough < boundary + threshold * error)
+    margin = (rough[~done].min() - boundary) / error if error and not done.all() else np.inf
+    return Settled(*tail(exact[done]), margin, int(done.sum()))
 
 
 def kupiec(hits, p=0.01):

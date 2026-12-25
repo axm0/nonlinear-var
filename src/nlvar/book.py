@@ -93,17 +93,25 @@ def deltas(pricer, name, state, bump=0.005):
     return (up - down)[:, 0] / (2 * bump)
 
 
-def pnl(pricer, state, ret, dvol):
+def today(pricer, state):
+    """Value before the shock and hedge ratio of each template option, by stock."""
+    flat = np.zeros((len(state.rate), 1))
+    return {name: (_options(pricer, name, state, flat, flat, 0.0), deltas(pricer, name, state))
+            for name in STOCKS}
+
+
+def pnl(pricer, state, ret, dvol, base=None):
     """One-day P&L by position, (dates, scenarios, positions), each hedged with stock.
 
-    ret and dvol are log changes in spot and ATM volatility, (dates, scenarios, names).
+    ret and dvol are log changes in spot and ATM volatility, (dates, scenarios, names). `base` is
+    the output of `today`; pass it to avoid pricing today's book again.
     """
+    base = base or today(pricer, state)
     parts = []
-    flat = np.zeros((len(state.rate), 1))
     for j, name in enumerate(STOCKS):
-        before = _options(pricer, name, state, flat, flat, 0.0)
+        before, delta = base[name]
         after = _options(pricer, name, state, ret[..., j], dvol[..., j], DAY)
-        hedge = deltas(pricer, name, state)[:, None] * np.expm1(ret[..., j])[..., None]
+        hedge = delta[:, None] * np.expm1(ret[..., j])[..., None]
         parts.append((after - before - hedge) * _quantities(name))
     j = NAMES.index("SPX")
     parts.append(_variance_swaps(state, ret[..., j], dvol[..., j]))
