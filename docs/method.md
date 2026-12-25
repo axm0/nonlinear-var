@@ -31,7 +31,8 @@ g=\left(1-\frac{k w'}{2w}\right)^2-\frac{w'^2}{4}\left(\frac1w+\frac14\right)+\f
 
 Away from the money, $\partial_T w$ grows like $1/\sqrt T$ as $T\to0$. Sampling it at step
 midpoints makes the solver converge at first order only. Its integral is finite, so each step uses
-$(w(k,t_1)-w(k,t_0))/(t_1-t_0)$ instead.
+$(w(k,t_1)-w(k,t_0))/(t_1-t_0)$ instead. On 4,000 European prices that cut the mean error from 1.16
+to 0.06 basis points of spot, and the largest from 4.1 to 0.4. `nlvar checks` runs both versions.
 
 The price solves the Black-Scholes PDE in log-spot with this volatility:
 
@@ -40,6 +41,10 @@ The price solves the Black-Scholes PDE in log-spot with this volatility:
   first to damp the payoff kink.
 - Early exercise by Ikonen-Toivanen splitting. Each step is one tridiagonal solve followed by an
   explicit update of the exercise premium.
+
+Against a grid with 4 times the space steps and 16 times the time steps, this grid is off by 0.09
+basis points on average on American options and 0.02 on knock-outs (`nlvar checks`, 512 contracts of
+each type).
 
 Spot is normalised to 1. The surface moves with moneyness, so a spot shock changes only $K/S$.
 
@@ -53,13 +58,15 @@ $$V_{American}=\underbrace{BS(K,T,w(k,\theta_T))}_{\text{closed form}}+\underbra
 For a down-and-out put the closed form is Reiner-Rubinstein at the strike's implied volatility,
 and the network learns the effect of skew on the barrier. Each network has four layers of 128 SiLU
 units and six inputs: $\ln K$, $\sqrt T$, $\ln\sqrt{v_0}$, $\ln\sqrt{v_\infty}$, $r$, and $q$.
-Training uses 262,144 Sobol points. Outputs are floored at zero or intrinsic value.
+Training uses 262,144 Sobol points. Outputs are floored at zero or intrinsic value. The mean network
+error on American options, 0.07 to 0.10 basis points, is about the size of the solver's own error.
 
 **A sampling bug worth knowing about.** The first version sent every second Sobol point towards the
 barrier. Sobol points are structured, and every second one covers only half of another dimension.
 The network had never seen low volatility near the barrier, and the first test set had the same
-hole. A test with a different seed found errors of up to 214 basis points of spot. The points are
-now chosen at random, and `test_training_samples_cover_every_corner` guards against a repeat.
+hole. A test with a different seed found errors of up to 214 basis points of spot. That number is a
+note from development, and no command here reproduces it. The points are now chosen at random, and
+`test_training_samples_cover_every_corner` guards against a repeat.
 
 ## 4. Scenarios
 
@@ -76,9 +83,9 @@ The surrogate values all 500 scenarios. The PDE then values the worst 25, along 
 and deltas, and VaR comes from those exact values. The answer equals full revaluation if the true
 worst twelve are among the 25.
 
-The reported margin is $(r_{26}-e_{12})/\max|e-r|$, where $r_{26}$ is the best excluded surrogate
-P&L, $e_{12}$ is the twelfth-worst exact P&L, and the denominator is the largest surrogate error on
-the 25 repriced scenarios. A margin above 1 means an excluded scenario could enter the tail only
+The reported margin is $(r_{26}-e_{12})/\max|e-r|$, where $r_{26}$ is the surrogate P&L of the
+worst scenario left out, $e_{12}$ is the twelfth-worst exact P&L, and the denominator is the largest
+surrogate error on the 25 repriced scenarios. A margin above 1 means an excluded scenario could enter the tail only
 with an error larger than any observed.
 
 ## 6. Explaining a change in VaR

@@ -1,0 +1,65 @@
+{
+ "european_time_step": {
+  "prices": 4000,
+  "slope_at_midpoint": {
+   "mean_bp": 1.160765190151121,
+   "max_bp": 4.137904737389064
+  },
+  "exact_increment": {
+   "mean_bp": 0.0585586987328579,
+   "max_bp": 0.39894726137301717
+  }
+ },
+ "solver_grid_error": {
+  "contracts_per_type": 512,
+  "fine_grid": [
+   1600,
+   1600
+  ],
+  "american_put": {
+   "mean_bp": 0.08978766905941651,
+   "max_bp": 1.251659756277279
+  },
+  "american_call": {
+   "mean_bp": 0.0926564829203986,
+   "max_bp": 1.405081215437587
+  },
+  "knock_out_put": {
+   "mean_bp": 0.018368141483460464,
+   "max_bp": 0.11002210961327807
+  }
+ },
+ "loss_over_shortfall": {
+  "exceptions": 21,
+  "observed": 1.5829318970542388,
+  "observed_95_range": [
+   1.3588212978514578,
+   1.8302238795831733
+  ],
+  "observed_worst_2.5%_of_days": 0.9693142068690218,
+  "normal": {
+   "exceptions": 30213,
+   "mean": 1.1530411287340514,
+   "chance_of_observed_or_more": 0.0,
+   "worst_2.5%_of_days": 1.0127225099875425
+  },
+  "student t, 6 degrees": {
+   "exceptions": 30403,
+   "mean": 1.2644585815915907,
+   "chance_of_observed_or_more": 0.00126,
+   "worst_2.5%_of_days": 1.026712392110375
+  },
+  "student t, 4 degrees": {
+   "exceptions": 29716,
+   "mean": 1.35260038683797,
+   "chance_of_observed_or_more": 0.03999,
+   "worst_2.5%_of_days": 1.0354676427140594
+  },
+  "student t, 3 degrees": {
+   "exceptions": 29996,
+   "mean": 1.4431667933128896,
+   "chance_of_observed_or_more": 0.17486,
+   "worst_2.5%_of_days": 1.0502683210897379
+  }
+ }
+}

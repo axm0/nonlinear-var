@@ -78,7 +78,12 @@ consent, and its disclaimers say the same about index values. So neither is incl
 | `results/validate.json` | Summary of those errors, and timings |
 | `results/backtest_daily.csv` | Daily P&L, VaR, and expected shortfall |
 | `results/backtest.json` | Exception counts and test p-values |
-| `results/explain.json` | Greeks, stress grid, VaR by name, and the largest VaR moves |
+| `results/explain.json` | Greeks of the whole book, stress grid, VaR by name, and the largest VaR moves |
 | `results/screen_study.json` | The screen on wrong surrogates: every setting, family, and case |
 | `results/screen_timing.json` | The fixed and the settled screen timed side by side |
+| `results/fresh_seeds.json` | The random-error part of that study with six new seeds |
+| `results/wrong_networks.json` | Price errors of the wrong knock-out networks in that study, and the share of inputs outside the training range |
+| `results/baselines.json` | Rankers that need no network against the included ones, and the backtest with two of them |
+| `results/baselines_runs.csv` | The same by date, book, method, and shock size |
+| `results/checks.json` | Solver error, the old time step, and how large losses beyond VaR should be |
 | `results/study.json` | Slopes against prices at equal PDE cost |
