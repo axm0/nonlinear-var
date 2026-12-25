@@ -10,7 +10,7 @@ import numpy as np
 import polars as pl
 import torch
 
-from . import book, data, pde, report, screen_study, surrogate, synthetic, var
+from . import baselines, book, checks, data, pde, report, screen_study, surrogate, synthetic, var
 
 RESULTS = Path("results")
 DEMO = Path("synthetic_output")
@@ -178,6 +178,57 @@ def screen(args):
     })
 
 
+def compare(args):
+    """Rankers that need no network against the included ones. See docs/baselines.md."""
+    dates, state, shocks = market()
+    days, _ = screen_study.pick_days(len(shocks) - 1)
+    table = baselines.compare(state, shocks, days, surrogate.load())
+    pl.DataFrame({"date": dates[table["day"].to_numpy()]}).hstack(table.drop("day")).write_csv(
+        RESULTS / "baselines_runs.csv", float_precision=6)
+    daily = pl.read_csv(RESULTS / "backtest_daily.csv")
+    record("baselines", {"methods": baselines.summary(table), "daily_backtest": baselines.daily(
+        state, shocks, np.arange(var.WINDOW, len(shocks)), daily["pnl"].to_numpy(),
+        daily["var_filtered"].to_numpy())})
+
+
+def fresh_seeds(args):
+    """The noise family of the fallback study again, with seeds that were not used for tuning."""
+    torch.set_num_threads(args.threads)
+    _, state, shocks = market()
+    days, _ = screen_study.pick_days(len(shocks) - 1)
+    setting = json.loads((RESULTS / "screen_study.json").read_text())["chosen"]
+    table = screen_study.noise_again(state, shocks, days, surrogate.load(), setting, args.seeds)
+    record("fresh_seeds", {"seeds": args.seeds, "setting": setting,
+                           "rules": screen_study.group(table, ["family"]),
+                           "cases": screen_study.group(table, ["case", "size"])})
+
+
+def wrong_networks(args):
+    """How wrong the knock-out networks of the fallback study are, on the normal test set."""
+    torch.set_num_threads(args.threads)
+    kind, name = pde.KO_PUT, surrogate.KINDS[pde.KO_PUT]
+    test = np.load(data.DATA / f"{name}_test.npz")["z"]
+    part = np.load(data.DATA / f"{name}_train.npz")
+    stored = {kind: (part["z"], part["y"])}
+    out = {"after_30_steps": [errors(screen_study.train_all(stored, 30, seed)[kind], kind, test)
+                              for seed in range(3)],
+           "faulty_sample": errors(screen_study.train_faulty(), kind, test)}
+    _, state, shocks = market()
+    days, _ = screen_study.pick_days(len(shocks) - 1)
+    out["share_of_inputs_outside_training_range"] = {
+        f"shocks times {k}": screen_study.outside_share(state, shocks, days, k) for k in (1, 3)}
+    record("wrong_networks", out)
+
+
+def small_checks(_):
+    """Checks that need no market data. See src/nlvar/checks.py."""
+    daily = pl.read_csv(RESULTS / "backtest_daily.csv")
+    record("checks", {
+        "european_time_step": checks.scheme(), "solver_grid_error": checks.grid_error(),
+        "loss_over_shortfall": checks.shortfall(*(daily[c].to_numpy() for c in (
+            "pnl", "var_filtered", "es_filtered")))})
+
+
 def time_screen(args):
     """Time the fixed and the settled screen side by side on the validation dates.
 
@@ -325,6 +376,15 @@ def main():
     sub = commands.add_parser("screen")
     sub.add_argument("--threads", type=int, default=8)
     sub.set_defaults(run=screen)
+    commands.add_parser("baselines").set_defaults(run=compare)
+    sub = commands.add_parser("fresh-seeds")
+    sub.add_argument("--seeds", type=int, nargs="+", default=list(range(100, 106)))
+    sub.add_argument("--threads", type=int, default=8)
+    sub.set_defaults(run=fresh_seeds)
+    sub = commands.add_parser("wrong-networks")
+    sub.add_argument("--threads", type=int, default=8)
+    sub.set_defaults(run=wrong_networks)
+    commands.add_parser("checks").set_defaults(run=small_checks)
     sub = commands.add_parser("time-screen")
     sub.add_argument("--repeats", type=int, default=3)
     sub.set_defaults(run=time_screen)

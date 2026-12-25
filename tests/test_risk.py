@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from nlvar import book, pde, surrogate, var
+from nlvar import baselines, book, pde, surrogate, var
 from nlvar.data import NAMES
 
 STATE = book.State(np.full((1, len(NAMES)), 0.07), np.full((1, len(NAMES)), 0.08), np.array([0.04]))
@@ -146,3 +146,46 @@ def test_settled_tail_matches_full_revaluation():
     out = var.settled_tail(surrogate.closed_form, STATE, ret, dvol, legs=legs, checks=5)
     assert (out.var, out.es) == pytest.approx(exact, rel=1e-12)
     assert 30 <= out.repriced <= 120
+
+
+def counted(pricer):
+    calls = []
+
+    def count(kind, *inputs):
+        calls.append(np.broadcast_shapes(*(np.shape(x) for x in inputs)))
+        return pricer(kind, *inputs)
+
+    return count, lambda: sum(int(np.prod(s)) for s in calls)
+
+
+def test_grid_reproduces_full_revaluation_and_counts_its_solves():
+    ret, dvol = shocks(200, 0.5, seed=8)
+    base = book.today(book.full_pricer, STATE)
+    exact = book.pnl(book.full_pricer, STATE, ret, dvol, base)
+    pricer, solves = counted(book.full_pricer)
+    rough = baselines.grid_pnl(pricer, STATE, ret, dvol, base, (5, 5))
+    assert solves() == baselines.EXTRA["grid 5x5"]
+    assert np.abs(rough - exact).max() < 2e-4 * book.NOTIONAL  # 2 basis points of spot
+    # On its own points the interpolation is exact.
+    x = np.array([[0.0, 1.0, 3.0]])
+    np.testing.assert_allclose(baselines.basis(x, x)[0], np.eye(3), atol=1e-12)
+
+
+def test_the_cross_term_improves_the_greeks_and_costs_what_the_table_says():
+    ret, dvol = shocks(200, 0.5, seed=9)
+    exact = book.pnl(book.full_pricer, STATE, ret, dvol)
+    gaps = []
+    for cross, name in ((False, "greeks"), (True, "greeks, cross term")):
+        pricer, solves = counted(book.full_pricer)
+        gaps.append(np.abs(book.taylor_pnl(pricer, STATE, ret, dvol, cross=cross) - exact).mean())
+        assert solves() == baselines.solves_alone(name)
+    assert gaps[1] < gaps[0]
+
+
+def test_var_is_exact_once_the_true_worst_five_are_repriced():
+    exact, rough = noisy_day(1500, 2)
+    row = baselines.score(rough, exact, "networks")
+    for budget in range(12, 200):
+        risk, shortfall = baselines.screened(rough, exact, budget)
+        assert (risk == var.tail(exact)[0]) == (budget >= row["depth_var"])
+        assert np.isclose(shortfall, var.tail(exact)[1], rtol=1e-12) == (budget >= row["depth_es"])

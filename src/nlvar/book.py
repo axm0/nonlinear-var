@@ -118,8 +118,11 @@ def pnl(pricer, state, ret, dvol, base=None):
     return np.concatenate(parts, -1)
 
 
-def taylor_pnl(pricer, state, ret, dvol, spot_bump=0.01, vol_bump=0.02):
-    """Delta-gamma-vega-theta approximation, the usual shortcut for intraday VaR."""
+def taylor_pnl(pricer, state, ret, dvol, spot_bump=0.01, vol_bump=0.02, cross=False):
+    """Delta-gamma-vega-theta approximation, the usual shortcut for intraday VaR.
+
+    `cross` adds the spot-volatility term (vanna) for four more prices per option.
+    """
     parts = []
     flat = np.zeros((len(state.rate), 1))
     for j, name in enumerate(STOCKS):
@@ -133,7 +136,14 @@ def taylor_pnl(pricer, state, ret, dvol, spot_bump=0.01, vol_bump=0.02):
         gamma = (up - 2 * base + down) / spot_bump**2
         vega = (high - low) / (2 * vol_bump)
         move = np.expm1(ret[..., j])[..., None]
-        parts.append((0.5 * gamma * move**2 + vega * dvol[..., j, None] + decay) * q)
+        change = 0.5 * gamma * move**2 + vega * dvol[..., j, None] + decay
+        if cross:
+            corner = {(a, b): _options(pricer, name, state, flat + np.log1p(a * spot_bump),
+                                       flat + b * vol_bump, 0.0) for a in (1, -1) for b in (1, -1)}
+            vanna = (corner[1, 1] - corner[1, -1] - corner[-1, 1] + corner[-1, -1]) / (
+                4 * spot_bump * vol_bump)
+            change += vanna * move * dvol[..., j, None]
+        parts.append(change * q)
     j = NAMES.index("SPX")
     parts.append(_variance_swaps(state, ret[..., j], dvol[..., j]))
     return np.concatenate(parts, -1)

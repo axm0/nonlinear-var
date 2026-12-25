@@ -107,6 +107,24 @@ def narrow(z):
     return (np.abs(z[:, 0]) < 0.15) & (z[:, 2] < np.log(0.40))
 
 
+def outside_share(state, shocks, days, scale):
+    """Share of option inputs outside the training range, without knock-outs past the barrier."""
+    outside = total = 0
+
+    def count(kind, strike, *rest):
+        nonlocal outside, total
+        k, t, v0, vinf, r, q = np.broadcast_arrays(strike, *rest)
+        z = np.stack([np.log(k), np.sqrt(t), np.log(v0) / 2, np.log(vinf) / 2, r, q], -1)
+        low, high = surrogate.bounds(kind)
+        live = k * pde.BARRIER < 1 if kind == pde.KO_PUT else np.ones(k.shape, bool)
+        outside += int((((z < low) | (z > high)).any(-1) & live).sum())
+        total += int(live.sum())
+        return np.zeros(k.shape)
+
+    revalue(count, state, shocks, days, scale)
+    return outside / total
+
+
 def hide_one(rough, exact, seed):
     """Give one of the true worst five scenarios on each day the median P&L, on every leg."""
     rng = np.random.default_rng(seed)
@@ -117,21 +135,32 @@ def hide_one(rough, exact, seed):
     return out
 
 
-def cheap_cases(state, shocks, days, nets):
-    """The noise and bias families: (family, case, size, seed, P&L by leg)."""
+def noise_cases(state, shocks, days, nets, seeds=range(3)):
+    """The noise family: (family, case, size, seed, P&L by leg)."""
     good = with_nets(nets)
     base = revalue(good, state, shocks, days)
     quantity = np.concatenate([book._quantities(n) for n in book.STOCKS])
-    for size, seed in product((3, 10, 30, 100), range(3)):
+    for size, seed in product((3, 10, 30, 100), seeds):
         rough = base.copy()
         noise = np.random.default_rng([size, seed]).normal(size=(*rough.shape[:2], len(quantity)))
         rough[..., : len(quantity)] += noise * size * BP * book.NOTIONAL * quantity
         yield "noise", "independent", size, seed, rough
         yield ("noise", "smooth", size, seed,
                revalue(smooth_noise(good, size, seed), state, shocks, days))
+
+
+def cheap_cases(state, shocks, days, nets):
+    """The noise and bias families: (family, case, size, seed, P&L by leg)."""
+    good = with_nets(nets)
+    yield from noise_cases(state, shocks, days, nets)
     for region in ("near barrier", "puts after a fall", "calls after a rise"):
         for size in (-300, -100, -30, 30, 100, 300):
             yield "bias", region, size, 0, revalue(biased(good, region, size), state, shocks, days)
+
+
+def train_faulty():
+    z = faulty_sample(2**18, 1)
+    return surrogate.fit(pde.KO_PUT, z, surrogate.label(pde.KO_PUT, z)[0], steps=30_000)
 
 
 def trained_cases(state, shocks, days, nets, stored):
@@ -139,10 +168,8 @@ def trained_cases(state, shocks, days, nets, stored):
     for steps, seed in product((30, 100, 300, 1000, 3000), range(3)):
         wrong = with_nets(train_all(stored, steps, seed))
         yield "undertrained", "few steps", steps, seed, revalue(wrong, state, shocks, days)
-    z = faulty_sample(2**18, 1)
-    faulty = surrogate.fit(pde.KO_PUT, z, surrogate.label(pde.KO_PUT, z)[0], steps=30_000)
     yield ("undertrained", "faulty knock-out sample", 30_000, 0,
-           revalue(with_nets(nets | {pde.KO_PUT: faulty}), state, shocks, days))
+           revalue(with_nets(nets | {pde.KO_PUT: train_faulty()}), state, shocks, days))
     for seed in range(3):
         wrong = with_nets(train_all(stored, 10_000, seed, narrow))
         yield ("outside range", "trained on a narrow range", 10_000, seed,
@@ -250,6 +277,23 @@ def report(state, shocks, days, nets, stored, setting, after):
                 pl.lit(size).alias("size"), pl.lit(seed).alias("seed"), pl.lit(rule).alias("rule")))
         print(family, case, size, seed, flush=True)
     return pl.concat(tables).with_columns((pl.col("day") >= after).alias("disjoint"))
+
+
+def noise_again(state, shocks, days, nets, setting, seeds):
+    """The noise family with other seeds, scored like the published one."""
+    exact = revalue(book.full_pricer, state, shocks, days)
+    tables = []
+    for family, case, size, seed, rough in noise_cases(state, shocks, days, nets, seeds):
+        settled = score(days, rough, exact, rough, setting)
+        same = min(ceil(settled["repriced"].mean()), var.WINDOW)
+        for rule, table in (("fixed 25", score(days, rough, exact, rough, 25)),
+                            ("settled", settled),
+                            ("fixed, same cost", score(days, rough, exact, rough, same))):
+            tables.append(table.with_columns(
+                pl.lit(family).alias("family"), pl.lit(case).alias("case"),
+                pl.lit(size).alias("size"), pl.lit(rule).alias("rule")))
+        print(case, size, seed, flush=True)
+    return pl.concat(tables)
 
 
 def live(state, shocks, days, nets, setting, published):

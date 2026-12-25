@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import torch
 
-from nlvar import closed_form, pde, surface
+from nlvar import checks, closed_form, pde, surface
 
 FLAT = surface.Skew(0.0, 1e-6)
 RNG = np.random.default_rng(3)
@@ -102,3 +102,9 @@ def test_index_calibration_round_trip():
     v0 = surface.short_variance(atm, 0.05)
     strike = surface.variance_strike(surface.theta(t, v0, 0.05), surface.INDEX) / t
     assert np.sqrt(strike) == pytest.approx(0.25, rel=1e-3)
+
+
+def test_exact_increment_beats_the_slope_at_the_midpoint():
+    out = checks.scheme(300)
+    assert out["slope_at_midpoint"]["mean_bp"] > 0.8  # basis points of spot
+    assert out["exact_increment"]["mean_bp"] < 0.08
