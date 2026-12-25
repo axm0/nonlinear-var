@@ -26,7 +26,8 @@ def record(name, payload):
         for real, label in synthetic.LABELS.items():
             text = text.replace(f'"{real}"', f'"{label}"')
     (RESULTS / f"{name}.json").write_text(text + "\n")
-    print(text)
+    if RESULTS != DEMO:  # the demo ends with a summary instead
+        print(text)
 
 
 def label(args):
@@ -306,9 +307,11 @@ def explain(args):
     grid = report.stress(book.full_pricer, here)
     daily = pl.read_csv(RESULTS / "backtest_daily.csv")["var_filtered"].to_numpy()
     jumps = np.argsort(-np.abs(np.diff(daily)))[: args.moves] + var.WINDOW
+    by_stock = report.greeks(book.full_pricer, here).values()
     record("explain", {
         "date": str(dates[last]),
-        "greeks": report.greeks(book.full_pricer, here),
+        # Only the total: from one stock's Greeks its volatility level can be worked back.
+        "greeks": {k: sum(row[k] for row in by_stock) for k in ("delta", "gamma", "vega", "theta")},
         "stress": {f"{s:+.0%} spot": {f"{v:+.0%} vol": round(float(grid[i, j]))
                                       for j, v in enumerate(report.VOL_SHOCKS)}
                    for i, s in enumerate(report.SPOT_SHOCKS)},
@@ -349,6 +352,14 @@ def demo(args):
     backtest(small)
     explain(small)
     figures(small)
+    check, test = (json.loads((DEMO / f"{name}.json").read_text())["result"]
+                   for name in ("validate", "backtest"))
+    for name in ("book", "stock_options"):
+        part = check[name]
+        print(f"{name}: mean VaR error {part['taylor']['var_error_mean']:.1%} with Greeks, "
+              f"{part['surrogate']['var_error_mean']:.1%} with the small networks, exact after the "
+              f"screen on {part['screened']['dates_exact']} of {check['dates']} dates")
+    print(f"backtest: {test['filtered']['exceptions']} exceptions in {test['days']} days")
     print(f"Synthetic results are in {DEMO}/")
 
 

@@ -43,7 +43,7 @@ def screened_tail(fast, state, ret, dvol, budget=25, legs=slice(None)):
 
     The fast pricer ranks every scenario and the PDE reprices only the `budget` worst. The
     result equals full revaluation whenever the true worst ES_COUNT scenarios are in that set.
-    `margin` divides the gap between the tail boundary and the best excluded scenario
+    `margin` divides the gap between the tail boundary and the worst scenario left out
     by the largest fast-pricer error seen on the repriced set. Above 1, no excluded scenario
     could enter the tail unless its error were worse than any observed. `legs` selects positions.
     """

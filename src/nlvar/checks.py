@@ -28,9 +28,15 @@ def point_variance(k, t0, t1, v0, vinf, rho, eta):
 
 
 def _rebuilt(function, **changed):
-    """The same Python code as a compiled `function`, with some of the names it uses replaced."""
+    """The same Python code as a compiled `function`, with some of the names it uses replaced.
+
+    It needs a name of its own. With the old name, numba can link the solver it loads from its disk
+    cache to this version.
+    """
     source = function.py_func
-    return FunctionType(source.__code__, {**source.__globals__, **changed})
+    copy = FunctionType(source.__code__, {**source.__globals__, **changed})
+    copy.__name__ = copy.__qualname__ = f"point{source.__name__}"
+    return copy
 
 
 def point_pricer():
