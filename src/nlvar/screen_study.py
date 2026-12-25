@@ -216,7 +216,7 @@ def tune(state, shocks, days, nets):
 
 
 def report(state, shocks, days, nets, stored, setting, after):
-    """Score the chosen setting and fixed budgets on the validation dates, then time them."""
+    """Score the chosen setting and fixed budgets on the validation dates, case by case."""
     exact = revalue(book.full_pricer, state, shocks, days)
     second = revalue(surrogate.closed_form, state, shocks, days)
     good = revalue(with_nets(nets), state, shocks, days)
@@ -248,20 +248,21 @@ def report(state, shocks, days, nets, stored, setting, after):
                 pl.lit(family).alias("family"), pl.lit(case).alias("case"),
                 pl.lit(size).alias("size"), pl.lit(seed).alias("seed"), pl.lit(rule).alias("rule")))
         print(family, case, size, seed, flush=True)
-    table = pl.concat(tables).with_columns((pl.col("day") >= after).alias("disjoint"))
-    return table, live(state, shocks, days, nets, setting, exact)
+    return pl.concat(tables).with_columns((pl.col("day") >= after).alias("disjoint"))
 
 
-def live(state, shocks, days, nets, setting, exact):
+def live(state, shocks, days, nets, setting, published):
     """Run both screens with the real PDE calls: exact runs and seconds, side by side.
 
-    Full revaluation is timed on every tenth day only.
+    `published` holds full-revaluation (VaR, ES) by book and day. Full revaluation is timed on
+    every tenth day only.
     """
     fast = with_nets(nets)
     second = surrogate.closed_form if setting["opinion"] else None
     clock = dict.fromkeys(("full", "fixed", "settled"), 0.0)
     right = dict.fromkeys(("fixed", "settled"), 0)
     margins, timed = [], days[::10]
+    revalue(book.full_pricer, state, shocks, days[:1])  # compile before the clock starts
     for d, day in enumerate(days):
         moves = var.scenarios(shocks, day)[None]
         inputs = state.at([day]), moves[..., :len(NAMES)], moves[..., len(NAMES):]
@@ -269,8 +270,7 @@ def live(state, shocks, days, nets, setting, exact):
             start = perf_counter()
             book.pnl(book.full_pricer, *inputs)
             clock["full"] += (perf_counter() - start) * len(days) / len(timed)
-        for pick in BOOKS.values():
-            true = np.array(var.tail(exact[d][:, pick].sum(-1)))
+        for scope, pick in BOOKS.items():
             for name in ("fixed", "settled")[:: 1 if day % 2 else -1]:  # take turns at going first
                 start = perf_counter()
                 if name == "fixed":
@@ -280,7 +280,7 @@ def live(state, shocks, days, nets, setting, exact):
                                             threshold=setting["threshold"],
                                             checks=setting["checks"])
                 clock[name] += (perf_counter() - start) / len(BOOKS)
-                right[name] += int((np.abs(np.array(risk[:2]) / true - 1) < 1e-9).all())
+                right[name] += int((np.abs(np.array(risk[:2]) - published[scope][d]) < 1e-3).all())
                 if name == "settled":
                     margins.append(risk.margin)
     return {"runs": len(days) * len(BOOKS), "exact": right, "min_margin": min(margins),

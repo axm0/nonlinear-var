@@ -73,3 +73,6 @@ Expected shortfall was not perfect. Threshold 1 got it wrong in 35 of 4,200 tuni
 validation tables also count silent errors in expected shortfall, and score three variants:
 threshold 2, threshold 1 with 10 random checks, and threshold 1 with the second opinion. They show
 what each part buys. They cannot rescue a failed pass mark.
+
+Timing is its own command, `time-screen`, so that it can run on a quiet machine. It runs both screens
+on every validation date, takes turns at which goes first, and reports only their ratio.

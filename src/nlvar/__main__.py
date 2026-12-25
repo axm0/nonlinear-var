@@ -5,6 +5,7 @@ import json
 import time
 from pathlib import Path
 
+import numba
 import numpy as np
 import polars as pl
 import torch
@@ -166,7 +167,7 @@ def screen(args):
         part = np.load(data.DATA / f"{name}_train.npz")
         stored[kind] = part["z"], part["y"]
     after = tuning[-1] + var.WINDOW
-    table, timing = screen_study.report(state, shocks, check, nets, stored, setting, after)
+    table = screen_study.report(state, shocks, check, nets, stored, setting, after)
     table.write_parquet(data.DATA / "screen_study.parquet")
     record("screen_study", {
         "tuning_dates": [str(dates[tuning[0]]), str(dates[tuning[-1]])],
@@ -174,8 +175,24 @@ def screen(args):
         "families": screen_study.group(table, ["family"]),
         "families_disjoint_dates": screen_study.group(table.filter("disjoint"), ["family"]),
         "cases": screen_study.group(table, ["family", "case", "size"]),
-        "live": timing,
     })
+
+
+def time_screen(_):
+    """Time the fixed and the settled screen side by side on the validation dates.
+
+    Both are checked against the full revaluation saved by `validate`.
+    """
+    _, state, shocks = market()
+    check, _ = screen_study.pick_days(len(shocks) - 1)
+    setting = json.loads((RESULTS / "screen_study.json").read_text())["chosen"]
+    saved = pl.read_csv(RESULTS / "validate_dates.csv")
+    published = {"book": saved["var_full", "es_full"].to_numpy(),
+                 "stock_options": saved["var_full_stock_options",
+                                        "es_full_stock_options"].to_numpy()}
+    record("screen_timing", {
+        "setting": setting, "threads": numba.get_num_threads(),
+        **screen_study.live(state, shocks, check, surrogate.load(), setting, published)})
 
 
 def backtest(_):
@@ -307,6 +324,7 @@ def main():
     sub = commands.add_parser("screen")
     sub.add_argument("--threads", type=int, default=8)
     sub.set_defaults(run=screen)
+    commands.add_parser("time-screen").set_defaults(run=time_screen)
     commands.add_parser("backtest").set_defaults(run=backtest)
     sub = commands.add_parser("explain")
     sub.add_argument("--date", help="YYYY-MM-DD, default the last date")
