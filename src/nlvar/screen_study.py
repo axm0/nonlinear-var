@@ -260,16 +260,18 @@ def live(state, shocks, days, nets, setting):
         clock["full"] += perf_counter() - start
         for pick in BOOKS.values():
             true = np.array(var.tail(legs[:, pick].sum(-1)))
-            start = perf_counter()
-            fixed = var.screened_tail(fast, *inputs, legs=pick)
-            middle = perf_counter()
-            settled = var.settled_tail(fast, *inputs, legs=pick, second=second, seed=int(day),
-                                       threshold=setting["threshold"], checks=setting["checks"])
-            clock["settled"] += (perf_counter() - middle) / len(BOOKS)
-            clock["fixed"] += (middle - start) / len(BOOKS)
-            margins.append(settled.margin)
-            for name, risk in (("fixed", fixed), ("settled", settled)):
+            for name in ("fixed", "settled")[:: 1 if day % 2 else -1]:  # take turns at going first
+                start = perf_counter()
+                if name == "fixed":
+                    risk = var.screened_tail(fast, *inputs, legs=pick)
+                else:
+                    risk = var.settled_tail(fast, *inputs, legs=pick, second=second, seed=int(day),
+                                            threshold=setting["threshold"],
+                                            checks=setting["checks"])
+                clock[name] += (perf_counter() - start) / len(BOOKS)
                 exact[name] += int((np.abs(np.array(risk[:2]) / true - 1) < 1e-9).all())
+                if name == "settled":
+                    margins.append(risk.margin)
     return {"runs": len(days) * len(BOOKS), "exact": exact, "min_margin": min(margins),
             "settled_over_fixed_time": clock["settled"] / clock["fixed"],
             "full_over_settled_time": clock["full"] / clock["settled"]}
