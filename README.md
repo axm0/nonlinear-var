@@ -2,31 +2,65 @@
 
 [![ci](https://github.com/axm0/nonlinear-var/actions/workflows/ci.yml/badge.svg)](https://github.com/axm0/nonlinear-var/actions/workflows/ci.yml)
 
-Value at risk for a book of American options, knock-out puts, and variance swaps. A neural
-network finds the scenarios that matter, and an exact solver reprices only those.
+Value at risk for a book of American options, knock-out puts, and variance swaps. A fast approximation
+ranks the scenarios, and an exact solver reprices only the worst ones. Closed forms alone rank them well
+enough to get VaR right on all 100 test dates. A small neural network on top adds an accurate VaR with no
+solver calls.
 
 Repricing 50 options under 500 scenarios takes 25,000 PDE solves. Risk desks usually avoid that
 cost with a Greeks expansion, which breaks down in the large moves VaR is meant to measure. This
 project keeps the full-revaluation answer and removes most of the work.
 
-| 100 dates, 2017 to 2026, 500 scenarios each | Time per date | Mean VaR error | Worst VaR error |
-|---|---:|---:|---:|
-| Full PDE revaluation | 3,048 ms | reference | reference |
-| Delta-gamma-vega-theta | 131 ms | 8.2% | 37.4% |
-| Neural surrogate alone | 20 ms | 0.27% | 1.54% |
-| **Surrogate screen, then PDE on the worst 25** | **267 ms, 11.4x faster** | **0, on all 100 dates** | **0** |
+| 100 dates, 2017 to 2026, 500 scenarios each | PDE solves per date | Time per date | Mean VaR error | Worst VaR error |
+|---|---:|---:|---:|---:|
+| Full PDE revaluation | 25,150 | 3,048 ms | reference | reference |
+| *One method alone* | | | | |
+| Delta-gamma-vega-theta | 300 | 131 ms | 8.2% | 37.4% |
+| Closed forms, no network | 0 | not timed | 8.2% | 23.1% |
+| 5 by 3 spot-volatility grid per option, no network | 900 | not timed | 0.98% | 5.3% |
+| Closed forms plus network | 0 | 20 ms | 0.27% | 1.54% |
+| *Ranking, then PDE on the worst 25* | | | | |
+| Ranked by the closed forms, no network | 1,400 | not timed | 0, on all 100 dates | 0 |
+| **Ranked with the network** | **1,400** | **267 ms, 11.4x faster** | **0, on all 100 dates** | **0** |
 
 Index variance swaps have a closed form and carry much of the risk, which flatters every method.
 On the stock options alone the Greeks expansion is off by 13.8% on average and 55.9% at worst, the
-surrogate by 0.45% and 1.39%, and the screened result is still exact on all 100 dates.
+network by 0.45% and 1.39%, and both screened results are still exact on all 100 dates.
 
+The book is made up, and every price is a model price. "Exact" means equal to full revaluation with the
+same solver. The Greeks expansion has no spot-volatility cross term. Adding it did not help (8.4%).
 Timings are from an Apple M4 Max using all CPU cores for every method.
 
 ![VaR error on each validation date](docs/var_error.png)
 
+## What the network adds
+
+One date's option prices depend on two numbers per scenario, spot and volatility, so simple methods are
+strong rivals. I wrote down the comparison first and then ran it on the same dates, scenarios, and
+budget of 25. Each ranker has 200 runs, 100 dates for the whole book and for the stock options.
+
+| Ranker, then PDE on the worst 25 | PDE solves per date | Wrong VaR | Wrong shortfall | Margin below 1 |
+|---|---:|---:|---:|---:|
+| Closed forms plus network | 1,400 | 0 | 0 | 0 |
+| Closed forms alone | 1,400 | 0 | 1 | 108 |
+| Greeks | 1,650 | 0 | 4 | 150 |
+| Greeks with the cross term | 1,850 | 1 | 6 | 153 |
+| 5 by 3 grid | 2,150 | 0 | 0 | 0 |
+| 5 by 5 grid | 2,650 | 0 | 0 | 0 |
+
+- **The screen does not need the network.** The closed forms got every VaR right at the same cost, and
+  the grids got everything right with 54% to 89% more solves and no training.
+- **The network gives a wider margin.** The margin, explained below, is the warning that a screened
+  result may be wrong. With the closed forms it is below 1 in 108 of 200 runs although every VaR is right.
+- **Without repricing, the network was the most accurate.** Its mean error is 0.27%, against 0.48% for
+  the 5 by 5 grid, which needs 1,400 solves per date. I did not tune the grid. The network's training
+  prices took 786,432 solves, as many as the 5 by 3 grid needs for 874 dates.
+
+[docs/baselines.md](docs/baselines.md) has the plan and all results, including larger shocks.
+
 ## Backtest
 
-The surrogate priced 123 million options in 27 seconds, which makes a daily backtest practical:
+With the network, 123 million option prices took 27 seconds. The backtest uses it without repricing:
 2,450 trading days from March 2017 to December 2026, each with its own 500 scenarios.
 
 | 99% one-day VaR | Exceptions | Rate | Kupiec p | Christoffersen p | Mean VaR |
@@ -37,8 +71,14 @@ The surrogate priced 123 million options in 27 seconds, which makes a daily back
 Plain historical simulation fails both tests: too many exceptions, and they cluster. Rescaling
 past shocks to current volatility fixes both with a smaller average VaR.
 
-It does not fix the size of the misses. On the 21 exception days the loss averaged 1.6 times the
-97.5% expected shortfall, so the far tail is still too thin.
+On the 21 exception days the loss averaged 1.6 times the 97.5% expected shortfall. A correct model
+would give about 1.15 with normal losses and 1.35 with fat-tailed ones (Student t, 4 degrees), because
+exceptions are the worst 1% of days and not the worst 2.5%. So losses beyond VaR look larger than the
+model expects, though 21 days is a small sample. `nlvar checks` runs this comparison.
+
+The backtest passes without the network too. VaR from the closed forms alone has 20 exceptions, and VaR
+from the 5 by 3 grid has 21, with p-values above 0.15 in both tests. The closed forms' VaR is 7.5% away
+from the network's on an average day, and the backtest does not notice.
 
 ![One-day VaR against next-day P&L](docs/backtest.png)
 
@@ -58,16 +98,15 @@ It does not fix the size of the misses. On the 21 exception days the loss averag
    knock-outs it learns the gap to the Reiner-Rubinstein formula. Mean error on 16,384 unseen
    contracts is 0.07 to 0.36 basis points of spot. It is largest close to the barrier.
 4. **Screen.** The surrogate ranks all 500 scenarios and the PDE reprices the worst 25. Each run
-   also reports a margin: the distance from the tail to the best excluded scenario, divided by
-   the largest surrogate error seen on the repriced set. The smallest margin over the 100 dates
-   was 5.4, or 3.8 for the stock options alone. It is a diagnostic, not a proof, because errors on excluded scenarios are not
-   observed.
+   also reports a margin: the distance from the tail to the worst scenario left out, divided by the
+   largest surrogate error seen on the repriced set. The smallest margin over the 100 dates was 5.4,
+   or 3.8 for the stock options alone. It is a diagnostic, not a proof, because errors on the
+   scenarios left out are not observed.
 5. **Scenarios.** Joint one-day shocks to spot and volatility for AAPL, AMZN, GOOG, GS, IBM, and
    SPX, rescaled by the ratio of today's EWMA volatility to the volatility on the day of the
    shock. Only past data is used.
-
-6. **Report.** `nlvar explain` gives Greeks, a spot and volatility stress grid, VaR by name, and
-   the reasons VaR moved between two dates. Changing the market, the scenario window, and the
+6. **Report.** `nlvar explain` gives the book's Greeks, a spot and volatility stress grid, VaR by
+   name, and the reasons VaR moved between two dates. Changing the market, the scenario window, and the
    volatility scaling in a different order gives a different split, so the report averages over all
    six orders. The parts always add up.
 
@@ -101,11 +140,17 @@ pass marks were written first, and settings were chosen on other dates.
 - It missed one of its four pass marks. A fixed budget with the same cost had fewer errors without a
   warning, 0 against 2. So it is not the default, and it stays available as `var.settled_tail`.
 - The margin already warned about 860 of the 861 wrong results in the middle four rows. If it is
-  below 1, reprice everything.
+  below 1, reprice everything. I worked out that advice after seeing these results, so it has not had
+  its own test.
+- The alarm is cautious. With the fixed 25 it rang in 3,611 of those 12,400 runs, and VaR was wrong in
+  860 of them.
+- On wrong networks the rule is not free. It repriced 94 scenarios on average, and 176 with random error.
+- A repeat of the random-error runs with six new seeds gave the same verdict. The rule was wrong without
+  a warning in 8 of 9,600 runs, by up to 33%, against 2 for a fixed budget with the same cost.
+- Expected shortfall is less safe than VaR. It was wrong without a warning in 53 of the 12,400 runs
+  with the rule and in 15 with the fixed 25.
 - Nothing short of full revaluation is sure to find a single hidden scenario. Ten random checks found
   it in 3 of 171 cases.
-- The closed forms alone, with no network, also gave an exact screened VaR on all 100 dates. The
-  network gives the wide margin and the accurate VaR without a PDE that the backtest needs.
 
 Details are in [docs/fallback.md](docs/fallback.md).
 
@@ -131,7 +176,8 @@ extra solves per point, so the fair comparison gives both methods the same numbe
 | 53,248 | 0.19 / 2.0 bp | 0.31 / 2.6 bp |
 
 At the larger budget slopes won. At the smaller one the result was mixed. This is one seed and
-8,000 training steps for each run. The production networks use 262,144 prices without slopes.
+8,000 training steps for each run. Four times more prices did not improve the prices-only network, so
+the number of steps, not of solves, was probably its limit. The production networks use 262,144 prices without slopes.
 
 ## Limits
 
@@ -146,17 +192,21 @@ At the larger budget slopes won. At the smaller one the result was mixed. This i
 
 ## Run it
 
-The tests use the included networks and need no market data. Neither does the demo, which runs every
-step on the synthetic market in about a minute and writes to `synthetic_output/`:
+You need [uv](https://docs.astral.sh/uv/), which also gets Python 3.12 or 3.13 if it is missing. The
+tests use the included networks and need no market data. Neither does the demo, which runs every step on
+the synthetic market and writes to `synthetic_output/`. It takes about a minute on an Apple M4 and
+several minutes on a slower machine.
 
 ```sh
+git clone https://github.com/axm0/nonlinear-var.git
+cd nonlinear-var
 uv sync
 uv run pytest
 uv run python -m nlvar demo
 ```
 
-To rerun the real results, put the five price
-files in `data/tradingview/` as described in [docs/data.md](docs/data.md).
+To rerun the real results, put the five price files in `data/tradingview/` as described in
+[docs/data.md](docs/data.md).
 
 ```sh
 uv run python -m nlvar fetch
@@ -165,6 +215,8 @@ uv run python -m nlvar backtest
 uv run python -m nlvar explain --date 2025-04-09
 uv run python -m nlvar study
 uv run python -m nlvar figures
+uv run python -m nlvar baselines    # rankers that need no network, against the network
+uv run python -m nlvar checks       # solver error and expected shortfall; needs no market data
 
 # Optional: train the networks again
 uv run python -m nlvar label
@@ -173,12 +225,13 @@ for k in american_put american_call knock_out_put; do uv run python -m nlvar tra
 # Optional: the study of wrong surrogates. It needs the training sets from `label`
 uv run python -m nlvar screen
 uv run python -m nlvar time-screen
+uv run python -m nlvar fresh-seeds
+uv run python -m nlvar wrong-networks
 ```
 
 Results are saved in `results/`. The tests check the included networks against the PDE on new
-contracts, and the solver against published American option
-values, put-call symmetry, Reiner-Rubinstein barriers, and the implied surface itself, and check
-that no scenario uses future data.
+contracts, and the solver against published American option values, put-call symmetry, Reiner-Rubinstein
+barriers, and the implied surface itself, and check that no scenario uses future data.
 
 ## References
 
