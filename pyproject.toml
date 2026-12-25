@@ -9,6 +9,15 @@ dependencies = ["numpy>=2", "numba>=0.61", "polars>=1.20", "scipy>=1.14", "torch
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.9"]
 
+# On Linux the default PyTorch build brings about 6 GB of CUDA packages that this project never uses.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
