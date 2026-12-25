@@ -28,7 +28,8 @@ On the stock options alone the Greeks expansion is off by 13.8% on average and 5
 network by 0.45% and 1.39%, and both screened results are still exact on all 100 dates.
 
 The book is made up, and every price is a model price. "Exact" means equal to full revaluation with the
-same solver. The Greeks expansion has no spot-volatility cross term. Adding it did not help (8.4%).
+same solver. The Greeks expansion has no spot-volatility cross term. Adding it changes little: 8.4%
+instead of 8.2%.
 Timings are from an Apple M4 Max using all CPU cores for every method.
 
 ![VaR error on each validation date](docs/var_error.png)
