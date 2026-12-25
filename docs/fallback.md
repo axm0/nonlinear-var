@@ -61,3 +61,15 @@ margin of at least 1.
 
 If it misses one, it stays out of the default path. The two cases built to defeat it have no pass
 mark and are always reported.
+
+## Added after tuning, before any validation result
+
+On the tuning dates every setting got every VaR right, so the plan's rule comes down to cost. Four
+settings tie at the lowest cost: thresholds 1, 1.5, 2, and 3 with no random checks and no second
+opinion. The plan did not say how to break a tie. The one with the fewest solves on wrong surrogates
+is threshold 1, and that is the setting judged against the pass marks.
+
+Expected shortfall was not perfect. Threshold 1 got it wrong in 35 of 4,200 tuning runs. So the
+validation tables also count silent errors in expected shortfall, and score three variants:
+threshold 2, threshold 1 with 10 random checks, and threshold 1 with the second opinion. They show
+what each part buys. They cannot rescue a failed pass mark.

@@ -19,6 +19,10 @@ VALIDATION, TUNING = 100, 50
 LAST_TUNING = 700  # tuning dates fall in the first 700 VaR dates
 SETTINGS = [dict(threshold=t, checks=c, opinion=o)
             for t, c, o in product((1.0, 1.5, 2.0, 3.0), (0, 10, 25), (False, True))]
+# Scored next to the chosen setting, to show what each extra part buys.
+VARIANTS = {"margin 2": dict(threshold=2.0, checks=0, opinion=False),
+            "margin 1, 10 random checks": dict(threshold=1.0, checks=10, opinion=False),
+            "margin 1, second opinion": dict(threshold=1.0, checks=0, opinion=True)}
 SCENARIO_SOLVES = book.POSITIONS - len(book.VARIANCE_SWAPS)
 TODAY_SOLVES = 3 * SCENARIO_SOLVES  # today's value and two bumps for the hedge ratio
 BOOKS = {"book": slice(None), "stock_options": slice(0, SCENARIO_SOLVES)}
@@ -170,10 +174,10 @@ def score(days, rough, exact, second, setting):
         true = var.tail(pick[1])
         risk, shortfall, margin, repriced = screen(*pick, setting, int(day))
         error = abs(risk / true[0] - 1)
-        wrong = error > 1e-9
+        wrong, es_wrong = error > 1e-9, abs(shortfall / true[1] - 1) > 1e-9
         rows.append({"day": int(day), "scope": name, "wrong": wrong,
-                     "es_wrong": abs(shortfall / true[1] - 1) > 1e-9,
-                     "silent": wrong and margin >= 1, "error": error, "margin": margin,
+                     "es_wrong": es_wrong, "silent": wrong and margin >= 1,
+                     "es_silent": es_wrong and margin >= 1, "error": error, "margin": margin,
                      "repriced": repriced})
     return pl.DataFrame(rows)
 
@@ -182,6 +186,7 @@ def summary(table):
     return {
         "runs": len(table), "wrong_var": int(table["wrong"].sum()),
         "silent_wrong_var": int(table["silent"].sum()), "wrong_es": int(table["es_wrong"].sum()),
+        "silent_wrong_es": int(table["es_silent"].sum()),
         "largest_silent_error": float(table.filter("silent")["error"].max() or 0.0),
         "mean_scenarios": float(table["repriced"].mean()),
         "max_scenarios": int(table["repriced"].max()),
@@ -235,7 +240,8 @@ def report(state, shocks, days, nets, stored, setting, after):
     for family, case, size, seed, rough, truth, other in cases():
         settled = score(days, rough, truth, other, setting)
         rules = {"fixed 25": 25, "settled": setting,
-                 "fixed, same cost": min(ceil(settled["repriced"].mean()), var.WINDOW)}
+                 "fixed, same cost": min(ceil(settled["repriced"].mean()), var.WINDOW),
+                 **VARIANTS}
         for rule, value in rules.items():
             table = settled if rule == "settled" else score(days, rough, truth, other, value)
             tables.append(table.with_columns(
