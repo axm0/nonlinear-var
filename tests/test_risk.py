@@ -105,6 +105,7 @@ def test_settling_repairs_a_tail_that_a_fixed_budget_gets_wrong():
         out = var.settle(rough, exact.__getitem__, threshold=2.0, seed=seed)
         assert (out.var, out.es) == pytest.approx(var.tail(exact), rel=1e-12)
         assert out.margin >= 2.0
+        assert np.isfinite(out.margin) == (out.repriced < 500)
         wrong += var.tail(exact[np.argsort(rough)[:25]]) != var.tail(exact)
     assert wrong > 10
 
