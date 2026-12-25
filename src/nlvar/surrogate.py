@@ -157,3 +157,8 @@ def price(nets, kind, strike, t, v0, vinf, r, q, chunk=1 << 18):
             value = torch.maximum(value + correction.clamp(min=0), intrinsic.clamp(min=0))
         parts.append(value)
     return torch.cat(parts).numpy().reshape(shape)
+
+
+def closed_form(kind, *inputs):
+    """The surrogate without its network."""
+    return price({kind: lambda z: torch.zeros(len(z))}, kind, *inputs)

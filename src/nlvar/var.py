@@ -92,6 +92,20 @@ def settle(rough, reprice, budget=25, threshold=2.0, checks=0, second=None, seed
     return Settled(*tail(exact[done]), margin, int(done.sum()))
 
 
+def settled_tail(fast, state, ret, dvol, legs=slice(None), second=None, **rule):
+    """Tail risk for one date, repricing with the PDE until the tail is settled.
+
+    `second` is another cheap pricer whose worst scenarios are repriced too. `rule` holds the
+    other arguments of `settle`.
+    """
+    def total(pricer, rows=slice(None), base=None):
+        return book.pnl(pricer, state, ret[:, rows], dvol[:, rows], base)[..., legs].sum(-1)[0]
+
+    base = book.today(book.full_pricer, state)
+    return settle(total(fast), lambda rows: total(book.full_pricer, rows, base),
+                  second=None if second is None else total(second), **rule)
+
+
 def kupiec(hits, p=0.01):
     """Likelihood-ratio test that the exception rate equals p. Returns (rate, p-value)."""
     n, x = len(hits), int(np.sum(hits))

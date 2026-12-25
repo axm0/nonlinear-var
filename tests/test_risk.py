@@ -90,3 +90,58 @@ def test_training_improves_on_the_closed_form_and_keeps_bounds():
     control = pde.price(pde.EURO_PUT, *inputs, surrogate.STOCK)
     assert np.abs(learned - exact).mean() < 0.2 * np.abs(control - exact).mean()
     assert (learned >= inputs[0] - 1).all()
+
+
+def noisy_day(size, seed=0):
+    rng = np.random.default_rng(seed)
+    exact = 1000 * rng.standard_t(4, 500)
+    return exact, exact + size * rng.standard_normal(500)
+
+
+def test_settling_repairs_a_tail_that_a_fixed_budget_gets_wrong():
+    wrong = 0
+    for seed in range(20):
+        exact, rough = noisy_day(1500, seed)
+        out = var.settle(rough, exact.__getitem__, threshold=2.0, seed=seed)
+        assert (out.var, out.es) == pytest.approx(var.tail(exact), rel=1e-12)
+        assert out.margin >= 2.0
+        wrong += var.tail(exact[np.argsort(rough)[:25]]) != var.tail(exact)
+    assert wrong > 10
+
+
+def test_settling_costs_nothing_extra_when_the_ranking_is_good():
+    exact, rough = noisy_day(1)
+    assert var.settle(rough, exact.__getitem__).repriced == 25
+    assert var.settle(rough, exact.__getitem__, checks=10).repriced == 35
+
+
+def test_settling_prices_each_scenario_once_and_can_reach_full_revaluation():
+    exact, rough = noisy_day(1e5)
+    seen = []
+
+    def reprice(rows):
+        seen.extend(rows)
+        return exact[rows]
+
+    out = var.settle(rough, reprice, checks=10)
+    assert sorted(seen) == list(range(500))
+    assert out.repriced == 500
+    assert out.margin == np.inf
+    assert (out.var, out.es) == var.tail(exact)
+
+
+def test_a_second_opinion_finds_a_scenario_that_the_surrogate_hides():
+    exact, rough = noisy_day(1)
+    second = rough.copy()
+    rough[np.argmin(exact)] = np.median(rough)
+    assert var.settle(rough, exact.__getitem__).es != var.tail(exact)[1]  # no warning possible
+    assert var.settle(rough, exact.__getitem__, second=second).es == var.tail(exact)[1]
+
+
+def test_settled_tail_matches_full_revaluation():
+    ret, dvol = shocks(120, seed=3)
+    legs = slice(0, -2)
+    exact = var.tail(book.pnl(book.full_pricer, STATE, ret, dvol)[..., legs].sum(-1)[0])
+    out = var.settled_tail(surrogate.closed_form, STATE, ret, dvol, legs=legs, checks=5)
+    assert (out.var, out.es) == pytest.approx(exact, rel=1e-12)
+    assert 30 <= out.repriced <= 120
