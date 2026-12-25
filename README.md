@@ -7,7 +7,9 @@ ranks the scenarios, and an exact solver reprices only the worst ones. Closed fo
 enough to get VaR right on all 100 test dates. A small neural network on top adds an accurate VaR with no
 solver calls.
 
-Repricing 50 options under 500 scenarios takes 25,000 PDE solves. A common shortcut
+Repricing 50 options under 500 scenarios takes 25,000 PDE solves. Each scenario changes volatility as
+well as spot, so every option needs a new solve in it. One solve does give prices at many spots, but only
+for one fixed volatility surface, and here the surface also moves with spot. A common shortcut
 is a Greeks expansion, which breaks down in the large moves VaR is meant to measure. This
 project keeps the full-revaluation answer and removes most of the work.
 
