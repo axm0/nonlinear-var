@@ -56,3 +56,113 @@ not change after the first run on the real dates.
   and the stock options.
 - If a grid matches, the README says so next to the network's own number, with the cost of both.
 - All methods and all parts are reported, whatever they show.
+
+# Results
+
+`uv run python -m nlvar baselines` makes every number below. They are in
+[`results/baselines.json`](../results/baselines.json), and by run in
+[`results/baselines_runs.csv`](../results/baselines_runs.csv). Nothing was changed after the first run
+on the real dates.
+
+**The screen does not need the network.** Both grids got every VaR and shortfall right after repricing
+25, and the closed forms got every VaR right and missed one shortfall. **For a VaR without repricing,
+no simple method matched the network.** The 5 by 5 grid came closest, with about 1.7 times its error.
+
+## No repricing
+
+VaR error against full revaluation, 100 dates.
+
+| Method | Solves per date | Book, mean / worst | Stock options, mean / worst |
+|---|---:|---:|---:|
+| Included networks | 0 | 0.27% / 1.5% | 0.45% / 1.4% |
+| Closed forms alone | 0 | 8.2% / 23.1% | 13.0% / 32.2% |
+| Greeks | 300 | 8.2% / 37.4% | 13.8% / 55.9% |
+| Greeks with cross term | 500 | 8.4% / 35.2% | 13.4% / 59.4% |
+| 5 by 3 grid | 900 | 0.98% / 5.3% | 1.6% / 18.0% |
+| 5 by 5 grid | 1,400 | 0.48% / 5.0% | 0.72% / 5.2% |
+
+On the synthetic market the 5 by 3 grid had been slightly better than the network, so that check did
+not carry over. Real windows contain larger single moves, and the grid must stretch to reach them. I
+did not tune the grid. A layout with more points near zero could do better.
+
+The networks are not free either. Their training prices took 786,432 solves, as many as the 5 by 3 grid
+needs for 874 dates.
+
+## The worst 25 repriced
+
+200 runs each: 100 dates, the book and the stock options.
+
+| Ranker | Solves per date | Wrong VaR | Wrong shortfall | Margin below 1 | Smallest margin |
+|---|---:|---:|---:|---:|---:|
+| Included networks | 1,400 | 0 | 0 | 0 | 3.8 |
+| Closed forms alone | 1,400 | 0 | 1 | 108 | 0.08 |
+| Greeks | 1,650 | 0 | 4 | 150 | 0.02 |
+| Greeks with cross term | 1,850 | 1 | 6 | 153 | 0.02 |
+| 5 by 3 grid | 2,150 | 0 | 0 | 0 | 1.9 |
+| 5 by 5 grid | 2,650 | 0 | 0 | 0 | 1.9 |
+
+How many scenarios had to be repriced in the worst of the 200 runs:
+
+| Ranker | For an exact VaR | For an exact shortfall |
+|---|---:|---:|
+| Included networks | 6 | 13 |
+| Closed forms alone | 10 | 33 |
+| Greeks | 13 | 488 |
+| Greeks with cross term | 30 | 499 |
+| 5 by 3 grid | 8 | 16 |
+| 5 by 5 grid | 8 | 16 |
+
+The Greeks fail on single very large stock moves. In one run they put a scenario from the true worst
+twelve near the best end of the ranking.
+
+## The same total cost
+
+Every method spends 1,400 solves per date, 200 runs each.
+
+| Method | Scenarios repriced | Wrong VaR | Wrong shortfall |
+|---|---:|---:|---:|
+| Included networks | 25 | 0 | 0 |
+| Closed forms alone | 25 | 0 | 1 |
+| Greeks | 20 | 0 | 16 |
+| Greeks with cross term | 16 | 2 | 42 |
+| 5 by 3 grid | 10 | 0 | 200 |
+| 5 by 5 grid | 0 | 200 | 200 |
+
+With 10 scenarios the grid's shortfall cannot be exact, because it averages twelve. With none repriced
+the 5 by 5 grid is an approximation, with the errors of the first table.
+
+## Larger moves
+
+The worst 25 repriced, 200 runs for each shock size.
+
+| Ranker | Times 2: wrong VaR / shortfall / margin below 1 | Times 3: the same |
+|---|---:|---:|
+| Included networks | 0 / 0 / 0 | 0 / 0 / 3 |
+| Closed forms alone | 0 / 0 / 70 | 0 / 0 / 56 |
+| Greeks | 3 / 24 / 187 | 1 / 36 / 198 |
+| Greeks with cross term | 6 / 29 / 188 | 3 / 45 / 198 |
+| 5 by 3 grid | 0 / 0 / 0 | 0 / 0 / 4 |
+| 5 by 5 grid | 0 / 0 / 0 | 0 / 1 / 5 |
+
+At 3 times the shocks the networks alone, with no repricing, were off by up to 25% on the stock options.
+
+## The daily backtest
+
+2,450 days, no repricing, volatility-filtered scenarios, against the published next-day P&L.
+
+| VaR from | Exceptions | Kupiec p | Christoffersen p | Mean VaR | Mean gap to the network's VaR | Solves |
+|---|---:|---:|---:|---:|---:|---:|
+| Included networks | 21 | 0.47 | 0.17 | $65,117 | | 0 |
+| Closed forms alone | 20 | 0.35 | 0.57 | $68,646 | 7.5% | 0 |
+| 5 by 3 grid | 21 | 0.47 | 0.17 | $65,038 | 0.9% | 2,205,000 |
+
+All three pass both tests, so the backtest's conclusion does not depend on the network. The closed forms'
+VaR is off by several percent on a typical day, and the backtest is too coarse to notice. The grid's
+solves for all 2,450 days equal about 88 dates of full revaluation.
+
+## What the network adds
+
+- A VaR with no solver call for a new date, within 0.27% on average. The closed forms are off by 8.2%.
+- A margin that stays above 1 on every date at the same 1,400 solves. With the closed forms the margin
+  is below 1 in about half of the runs, so the result is right but nothing shows it. The 5 by 3 grid also
+  keeps the margin above 1, for 54% more solves and no training.
