@@ -74,6 +74,13 @@ validation tables also count silent errors in expected shortfall, and score thre
 threshold 2, threshold 1 with 10 random checks, and threshold 1 with the second opinion. They show
 what each part buys. They cannot rescue a failed pass mark.
 
+Two corrections to the plan, added after the results. The plan itself is left as it was written:
+
+- One basis point is 10 times the trained network's mean error on puts, not 14. It is 13 times on
+  calls.
+- The noise and bias cases use the same random seeds on the tuning and the validation dates, so only
+  the dates are new for those two families. The results below include a repeat with new seeds.
+
 Timing is its own command, `time-screen`, so that it can run on a quiet machine. It runs both screens
 on every validation date, takes turns at which goes first, and reports only their ratio.
 
@@ -119,6 +126,18 @@ A run is one date and one book. "Silent" means wrong with a margin of at least 1
 - On the 51 dates that share no scenario with the tuning dates, the picture is the same. Both silent
   VaR errors are among them: 1 of 2,448 noise runs and 1 of 1,836 bias runs.
 
+The same random-error family again, on the same dates, with six seeds that were not used for tuning
+(`nlvar fresh-seeds`, `results/fresh_seeds.json`):
+
+| Random error | Runs | Fixed 25: wrong VaR / silent | Rule: wrong VaR, all silent | Fixed, same cost: wrong VaR / silent |
+|---|---:|---:|---:|---:|
+| Seeds 0 to 2, as above | 4,800 | 858 / 0 | 1 | 24 / 0 |
+| Seeds 100 to 105 | 9,600 | 1,745 / 1 | 8 | 62 / 2 |
+
+The verdict does not change: the rule has more silent errors than a fixed budget with the same cost. But
+its worst silent error is larger here, 33% of VaR against 7% above. This repeat came after the results
+above.
+
 Where the fixed budget starts to fail:
 
 | Wrong surrogate | Runs | Fixed 25: wrong VaR | Rule: wrong VaR |
@@ -139,9 +158,10 @@ Where the fixed budget starts to fail:
 | Shocks times 3 | 200 | 0 | 0 |
 
 The networks in the last two families were really wrong. After 30 steps the knock-out network is off
-by 29 basis points on average and by up to 796. The one trained on the faulty sample is off by up to
-195. They still ranked the tail well enough. The last row is a weak test: tripling every shock put
-only 0.8% of the option inputs outside the training range.
+by 30 basis points on average and by up to 1,086, over three seeds. The one trained on the faulty sample
+is off by up to 195. They still ranked the tail well enough. The last row is a weak test: tripling every
+shock put only 0.8% of the option inputs outside the training range. `nlvar wrong-networks` measures
+these four numbers.
 
 ## What each part buys
 
@@ -175,7 +195,8 @@ against that.
 The closed form alone, with no network, also gives the exact VaR in 200 of 200 runs with a fixed 25.
 Expected shortfall is wrong in one run. Its margin is below 1 in 108 runs, so it cannot show that it is
 right. The network buys a wide margin and an accurate VaR without any PDE, which the backtest needs.
-On these dates the screened VaR did not need it.
+On these dates the screened VaR did not need it. [baselines.md](baselines.md) compares the network with
+other simple rankers.
 
 ## What to do with a low margin
 
