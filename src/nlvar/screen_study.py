@@ -187,6 +187,7 @@ def summary(table):
         "runs": len(table), "wrong_var": int(table["wrong"].sum()),
         "silent_wrong_var": int(table["silent"].sum()), "wrong_es": int(table["es_wrong"].sum()),
         "silent_wrong_es": int(table["es_silent"].sum()),
+        "margin_below_1": int((table["margin"] < 1).sum()),
         "largest_silent_error": float(table.filter("silent")["error"].max() or 0.0),
         "mean_scenarios": float(table["repriced"].mean()),
         "max_scenarios": int(table["repriced"].max()),
