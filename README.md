@@ -7,8 +7,8 @@ ranks the scenarios, and an exact solver reprices only the worst ones. Closed fo
 enough to get VaR right on all 100 test dates. A small neural network on top adds an accurate VaR with no
 solver calls.
 
-Repricing 50 options under 500 scenarios takes 25,000 PDE solves. Risk desks usually avoid that
-cost with a Greeks expansion, which breaks down in the large moves VaR is meant to measure. This
+Repricing 50 options under 500 scenarios takes 25,000 PDE solves. A common shortcut
+is a Greeks expansion, which breaks down in the large moves VaR is meant to measure. This
 project keeps the full-revaluation answer and removes most of the work.
 
 | 100 dates, 2017 to 2026, 500 scenarios each | PDE solves per date | Time per date | Mean VaR error | Worst VaR error |
@@ -38,7 +38,8 @@ Timings are from an Apple M4 Max using all CPU cores for every method.
 
 One date's option prices depend on two numbers per scenario, spot and volatility, so simple methods are
 strong rivals. I wrote down the comparison first and then ran it on the same dates, scenarios, and
-budget of 25. Each ranker has 200 runs, 100 dates for the whole book and for the stock options.
+budget of 25. The result for the closed forms was already known from the study further down. The
+Greeks and the grids were new on these dates. Each ranker has 200 runs, 100 dates for the whole book and for the stock options.
 
 | Ranker, then PDE on the worst 25 | PDE solves per date | Wrong VaR | Wrong shortfall | Margin below 1 |
 |---|---:|---:|---:|---:|
@@ -69,13 +70,16 @@ With the network, 123 million option prices took 27 seconds. The backtest uses i
 | Volatility-filtered scenarios | 21 | 0.86% | 0.47 | 0.17 | $65,000 |
 | Plain historical scenarios | 38 | 1.55% | 0.011 | 0.00002 | $79,000 |
 
-Plain historical simulation fails both tests: too many exceptions, and they cluster. Rescaling
-past shocks to current volatility fixes both with a smaller average VaR.
+Plain historical simulation fails both tests: too many exceptions, and they cluster. With
+past shocks rescaled to current volatility, VaR passes both, and the average VaR is smaller. The
+second test sees only consecutive days. The worst 250 days still had 7 exceptions, and four fell
+between January and March 2020.
 
 On the 21 exception days the loss averaged 1.6 times the 97.5% expected shortfall. A correct model
-would give about 1.15 with normal losses and 1.35 with fat-tailed ones (Student t, 4 degrees), because
-exceptions are the worst 1% of days and not the worst 2.5%. So losses beyond VaR look larger than the
-model expects, though 21 days is a small sample. `nlvar checks` runs this comparison.
+would give about 1.15 with normal losses and 1.35 to 1.44 with fat-tailed ones (Student t, 4 and 3
+degrees), because exceptions are the worst 1% of days and not the worst 2.5%. So losses beyond VaR look larger than the
+model expects, though 21 days is a small sample and the fattest of these tails would give
+1.58 or more 17% of the time. `nlvar checks` runs this comparison.
 
 The backtest passes without the network too. VaR from the closed forms alone has 20 exceptions, and VaR
 from the 5 by 3 grid has 21, with p-values above 0.15 in both tests. The closed forms' VaR is 7.5% away
@@ -97,7 +101,8 @@ from the network's on an average day, and the backtest does not notice.
 3. **Surrogate.** Because the solver reproduces the surface, the European part of an American
    option is already known in closed form. The network learns only the early-exercise premium. For
    knock-outs it learns the gap to the Reiner-Rubinstein formula. Mean error on 16,384 unseen
-   contracts is 0.07 to 0.36 basis points of spot. It is largest close to the barrier.
+   contracts is 0.07 to 0.36 basis points of spot. It is largest close to the barrier,
+   where the worst is 35 basis points.
 4. **Screen.** The surrogate ranks all 500 scenarios and the PDE reprices the worst 25. Each run
    also reports a margin: the distance from the tail to the worst scenario left out, divided by the
    largest surrogate error seen on the repriced set. The smallest margin over the 100 dates was 5.4,
@@ -135,7 +140,7 @@ pass marks were written first, and settings were chosen on other dates.
 | Bias in one region of the inputs | 3,600 | 3 | 1 |
 | Undertrained networks | 3,200 | 0 | 0 |
 | Inputs outside the training range | 800 | 0 | 0 |
-| One bad scenario hidden from the screen | 400 | 342 | 342 |
+| One bad scenario hidden from the screen | 200 | 171 | 171 |
 
 - With the included networks the rule costs nothing: the same 1,400 PDE solves per date.
 - It missed one of its four pass marks. A fixed budget with the same cost had fewer errors without a
@@ -184,6 +189,8 @@ the number of steps, not of solves, was probably its limit. The production netwo
 
 - Option prices are model prices. There are no historical option quotes here, so the backtest
   measures VaR against the model's own next-day value, not against traded prices.
+- The 100 validation dates are not independent. Neighbouring dates share about 95% of their scenarios,
+  and only about five 500-day windows do not overlap. The stock-option runs use the same dates again.
 - Skew is fixed for each surface, dividend yields are flat, and the T-bill rate stays constant
   across scenarios. Skew risk is therefore missing from the VaR.
 - The book is hypothetical and is re-struck daily at constant moneyness and tenor.
@@ -214,7 +221,6 @@ uv run python -m nlvar fetch
 uv run python -m nlvar validate     # surrogate, screen, and Greeks against full PDE
 uv run python -m nlvar backtest
 uv run python -m nlvar explain --date 2025-04-09
-uv run python -m nlvar study
 uv run python -m nlvar figures
 uv run python -m nlvar baselines    # rankers that need no network, against the network
 uv run python -m nlvar checks       # solver error and expected shortfall; needs no market data
@@ -222,6 +228,7 @@ uv run python -m nlvar checks       # solver error and expected shortfall; needs
 # Optional: train the networks again
 uv run python -m nlvar label
 for k in american_put american_call knock_out_put; do uv run python -m nlvar train $k; done
+uv run python -m nlvar study        # slopes against prices; needs the test set from `label`
 
 # Optional: the study of wrong surrogates. It needs the training sets from `label`
 uv run python -m nlvar screen

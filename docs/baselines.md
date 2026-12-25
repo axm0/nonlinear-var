@@ -81,6 +81,17 @@ VaR error against full revaluation, 100 dates.
 | 5 by 3 grid | 900 | 0.98% / 5.3% | 1.6% / 18.0% |
 | 5 by 5 grid | 1,400 | 0.48% / 5.0% | 0.72% / 5.2% |
 
+Expected shortfall error, the same 100 dates:
+
+| Method | Book, mean / worst | Stock options, mean / worst |
+|---|---:|---:|
+| Included networks | 0.12% / 0.4% | 0.16% / 0.8% |
+| Closed forms alone | 6.5% / 16.2% | 10.1% / 22.9% |
+| Greeks | 9.0% / 67.9% | 14.0% / 99.2% |
+| Greeks with cross term | 9.0% / 68.2% | 14.0% / 100.7% |
+| 5 by 3 grid | 0.77% / 6.4% | 1.1% / 13.0% |
+| 5 by 5 grid | 0.31% / 2.3% | 0.43% / 3.3% |
+
 On the synthetic market the 5 by 3 grid had been slightly better than the network, so that check did
 not carry over. Real windows contain larger single moves, and the grid must stretch to reach them. I
 did not tune the grid. A layout with more points near zero could do better.
@@ -143,6 +154,9 @@ The worst 25 repriced, 200 runs for each shock size.
 | Greeks with cross term | 6 / 29 / 188 | 3 / 45 / 198 |
 | 5 by 3 grid | 0 / 0 / 0 | 0 / 0 / 4 |
 | 5 by 5 grid | 0 / 0 / 0 | 0 / 1 / 5 |
+
+At twice the shocks each Greeks ranker had 2 wrong shortfalls with a margin above 1, so with no warning.
+No wrong VaR was silent.
 
 At 3 times the shocks the networks alone, with no repricing, were off by up to 25% on the stock options.
 

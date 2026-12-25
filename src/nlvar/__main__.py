@@ -32,6 +32,7 @@ def record(name, payload):
 
 def label(args):
     """Price the training and test sets with the PDE."""
+    data.DATA.mkdir(parents=True, exist_ok=True)
     for kind, name in surrogate.KINDS.items():
         if args.kind and name != args.kind:
             continue
@@ -310,7 +311,7 @@ def explain(args):
     by_stock = report.greeks(book.full_pricer, here).values()
     record("explain", {
         "date": str(dates[last]),
-        # Only the total: from one stock's Greeks its volatility level can be worked back.
+        # Only the book's total is reported.
         "greeks": {k: sum(row[k] for row in by_stock) for k in ("delta", "gamma", "vega", "theta")},
         "stress": {f"{s:+.0%} spot": {f"{v:+.0%} vol": round(float(grid[i, j]))
                                       for j, v in enumerate(report.VOL_SHOCKS)}
