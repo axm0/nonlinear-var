@@ -82,12 +82,43 @@ The formulas, choices, and a sampling bug that hid from the first test set are i
 | 2026-07-13 to 07-14 | $83,730 | $172,049 | +$3,136 | +$7,033 | +$78,149 |
 | 2020-04-03 to 04-06 | $340,498 | $427,833 | +$45,426 | $0 | +$41,910 |
 
+## When the surrogate is wrong
+
+The screen is exact only if the true worst scenarios are among the 25. I tested a rule that keeps
+repricing while the margin is below 1, on networks and pricers made wrong on purpose. The plan and its
+pass marks were written first, and settings were chosen on other dates.
+
+| 100 dates, book and stock options | Runs | Fixed 25: wrong VaR | Rule: wrong VaR |
+|---|---:|---:|---:|
+| Included networks | 200 | 0 | 0 |
+| Random error added to prices | 4,800 | 858 | 1 |
+| Bias in one region of the inputs | 3,600 | 3 | 1 |
+| Undertrained networks | 3,200 | 0 | 0 |
+| Inputs outside the training range | 800 | 0 | 0 |
+| One bad scenario hidden from the screen | 400 | 342 | 342 |
+
+- With the included networks the rule costs nothing: the same 1,400 PDE solves per date.
+- It missed one of its four pass marks. A fixed budget with the same cost had fewer errors without a
+  warning, 0 against 2. So it is not the default, and it stays available as `var.settled_tail`.
+- The margin already warned about 860 of the 861 wrong results in the middle four rows. If it is
+  below 1, reprice everything.
+- Nothing short of full revaluation is sure to find a single hidden scenario. Ten random checks found
+  it in 3 of 171 cases.
+- The closed forms alone, with no network, also gave an exact screened VaR on all 100 dates. The
+  network gives the wide margin and the accurate VaR without a PDE that the backtest needs.
+
+Details are in [docs/fallback.md](docs/fallback.md).
+
 ## Data
 
 The trained networks, daily VaR and P&L, and every validation result are in this repository.
 Cboe volatility, index, and T-bill data download automatically. Stock prices are TradingView
 exports, which I cannot republish. [docs/data.md](docs/data.md) has the source of every series,
 export steps, checksums, and cleaning rules.
+
+A small synthetic market in `examples/` lets anyone run the whole pipeline. It comes from a random
+number generator and is not fitted to real prices. Its results are kept apart and mean nothing about
+real markets.
 
 ## Are PDE derivatives worth buying?
 
@@ -115,12 +146,19 @@ At the larger budget slopes won. At the smaller one the result was mixed. This i
 
 ## Run it
 
-The tests use the included networks and need no market data. To rerun the rest, put the five price
-files in `data/tradingview/` as described in [docs/data.md](docs/data.md).
+The tests use the included networks and need no market data. Neither does the demo, which runs every
+step on the synthetic market in about a minute and writes to `synthetic_output/`:
 
 ```sh
 uv sync
 uv run pytest
+uv run python -m nlvar demo
+```
+
+To rerun the real results, put the five price
+files in `data/tradingview/` as described in [docs/data.md](docs/data.md).
+
+```sh
 uv run python -m nlvar fetch
 uv run python -m nlvar validate     # surrogate, screen, and Greeks against full PDE
 uv run python -m nlvar backtest
@@ -131,6 +169,10 @@ uv run python -m nlvar figures
 # Optional: train the networks again
 uv run python -m nlvar label
 for k in american_put american_call knock_out_put; do uv run python -m nlvar train $k; done
+
+# Optional: the study of wrong surrogates. It needs the training sets from `label`
+uv run python -m nlvar screen
+uv run python -m nlvar time-screen
 ```
 
 Results are saved in `results/`. The tests check the included networks against the PDE on new

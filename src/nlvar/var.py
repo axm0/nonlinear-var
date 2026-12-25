@@ -63,7 +63,7 @@ class Settled(NamedTuple):
     repriced: int  # scenarios valued with the PDE
 
 
-def settle(rough, reprice, budget=25, threshold=2.0, checks=0, second=None, seed=0):
+def settle(rough, reprice, budget=25, threshold=1.0, checks=0, second=None, seed=0):
     """Reprice scenarios until no excluded one is close enough to the tail to matter.
 
     `rough` is the fast P&L of every scenario and `reprice(rows)` returns the exact P&L of some.

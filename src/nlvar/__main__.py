@@ -178,7 +178,7 @@ def screen(args):
     })
 
 
-def time_screen(_):
+def time_screen(args):
     """Time the fixed and the settled screen side by side on the validation dates.
 
     Both are checked against the full revaluation saved by `validate`.
@@ -192,7 +192,8 @@ def time_screen(_):
                                         "es_full_stock_options"].to_numpy()}
     record("screen_timing", {
         "setting": setting, "threads": numba.get_num_threads(),
-        **screen_study.live(state, shocks, check, surrogate.load(), setting, published)})
+        "repeats": [screen_study.live(state, shocks, check, surrogate.load(), setting, published)
+                    for _ in range(args.repeats)]})
 
 
 def backtest(_):
@@ -324,7 +325,9 @@ def main():
     sub = commands.add_parser("screen")
     sub.add_argument("--threads", type=int, default=8)
     sub.set_defaults(run=screen)
-    commands.add_parser("time-screen").set_defaults(run=time_screen)
+    sub = commands.add_parser("time-screen")
+    sub.add_argument("--repeats", type=int, default=3)
+    sub.set_defaults(run=time_screen)
     commands.add_parser("backtest").set_defaults(run=backtest)
     sub = commands.add_parser("explain")
     sub.add_argument("--date", help="YYYY-MM-DD, default the last date")

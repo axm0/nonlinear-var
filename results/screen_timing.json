@@ -1,0 +1,40 @@
+{
+ "setting": {
+  "threshold": 1.0,
+  "checks": 0,
+  "opinion": false
+ },
+ "threads": 4,
+ "repeats": [
+  {
+   "runs": 200,
+   "exact": {
+    "fixed": 200,
+    "settled": 200
+   },
+   "min_margin": 3.777335551510157,
+   "settled_over_fixed_time": 1.0001792454609941,
+   "full_over_settled_time": 16.760958295315447
+  },
+  {
+   "runs": 200,
+   "exact": {
+    "fixed": 200,
+    "settled": 200
+   },
+   "min_margin": 3.777335551510157,
+   "settled_over_fixed_time": 0.9999014418965373,
+   "full_over_settled_time": 16.01942582503629
+  },
+  {
+   "runs": 200,
+   "exact": {
+    "fixed": 200,
+    "settled": 200
+   },
+   "min_margin": 3.777335551510157,
+   "settled_over_fixed_time": 1.0010324445006067,
+   "full_over_settled_time": 15.9901747698985
+  }
+ ]
+}

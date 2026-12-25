@@ -76,3 +76,110 @@ what each part buys. They cannot rescue a failed pass mark.
 
 Timing is its own command, `time-screen`, so that it can run on a quiet machine. It runs both screens
 on every validation date, takes turns at which goes first, and reports only their ratio.
+
+# Results
+
+The chosen setting is threshold 1 with no random checks and no second opinion. **It fails pass mark 4,
+so it is not in the default path.** `screened_tail` still reprices a fixed 25 scenarios and reports
+the margin. The rule is available as `var.settled_tail`. All counts are in
+[`results/screen_study.json`](../results/screen_study.json) and
+[`results/screen_timing.json`](../results/screen_timing.json).
+
+| Pass mark | Result | |
+|---|---|---|
+| 1. Exact with the included networks | 200 of 200 runs | pass |
+| 2. At most 1.5 times the PDE solves | 1.00 times: 1,400 against 1,400 | pass |
+| 3. Silent wrong VaR in at most 1% of runs per family | 1 of 4,800, 1 of 3,600, 0 of 3,200, 0 of 800 | pass |
+| 4. At most half the silent errors of a fixed budget with the same cost | 2 against 0 | **fail** |
+
+With the included networks the margin is never below 3.8, so the rule never reprices more. On one
+machine, a Mac Mini with four threads, it took 1.00 times as long as the fixed budget in each of three
+timed runs.
+
+## Wrong surrogates, 100 validation dates
+
+A run is one date and one book. "Silent" means wrong with a margin of at least 1.
+
+| Family | Runs | Fixed 25: wrong VaR | of which silent | Rule: wrong VaR, all silent | Mean scenarios repriced by the rule |
+|---|---:|---:|---:|---:|---:|
+| Noise | 4,800 | 858 | 0 | 1 | 176 |
+| Bias in one region | 3,600 | 3 | 1 | 1 | 55 |
+| Undertrained | 3,200 | 0 | 0 | 0 | 31 |
+| Outside the training range | 800 | 0 | 0 | 0 | 27 |
+
+- The rule turned 859 of 861 wrong VaRs into exact ones. The two that were left are off by 7.0% and
+  5.7%, and nothing warns about them.
+- The fixed budget was wrong far more often, but its margin was below 1 in 860 of those 861 runs. So
+  the alarm already worked. What was missing was someone to act on it.
+- A fixed budget with the same cost on each case was wrong 24 times, always with a margin below 1.
+  That is why the rule fails mark 4: it ends with a margin of at least 1 by design, so each of its
+  errors is silent.
+- Expected shortfall is less safe. The rule left it wrong without a warning in 53 of 12,400 runs. The
+  fixed budget did so in 15, and was wrong with a warning in 1,595 more.
+- On the 51 dates that share no scenario with the tuning dates, the picture is the same. Both silent
+  VaR errors are among them: 1 of 2,448 noise runs and 1 of 1,836 bias runs.
+
+Where the fixed budget starts to fail:
+
+| Wrong surrogate | Runs | Fixed 25: wrong VaR | Rule: wrong VaR |
+|---|---:|---:|---:|
+| Independent noise, 3 bp | 600 | 0 | 0 |
+| Independent noise, 10 bp | 600 | 12 | 0 |
+| Independent noise, 30 bp | 600 | 248 | 0 |
+| Independent noise, 100 bp | 600 | 550 | 0 |
+| Smooth error, up to 30 bp | 1,800 | 0 | 0 |
+| Smooth error, 100 bp | 600 | 48 | 1 |
+| Near the barrier, up to plus or minus 300 bp | 1,200 | 0 | 0 |
+| Puts after a fall, up to plus or minus 300 bp | 1,200 | 0 | 0 |
+| Calls after a rise, minus 300 bp | 200 | 3 | 1 |
+| Calls after a rise, the other five sizes | 1,000 | 0 | 0 |
+| 30 to 3,000 training steps | 3,000 | 0 | 0 |
+| Faulty knock-out sample | 200 | 0 | 0 |
+| Trained on a narrow range | 600 | 0 | 0 |
+| Shocks times 3 | 200 | 0 | 0 |
+
+The networks in the last two families were really wrong. After 30 steps the knock-out network is off
+by 29 basis points on average and by up to 796. The one trained on the faulty sample is off by up to
+195. They still ranked the tail well enough. The last row is a weak test: tripling every shock put
+only 0.8% of the option inputs outside the training range.
+
+## What each part buys
+
+All four families together, 12,400 runs. The last column is for the included networks.
+
+| Rule | Silent wrong VaR | Silent wrong shortfall | PDE solves per date, good surrogate |
+|---|---:|---:|---:|
+| Fixed 25 | 1 (and 860 with a warning) | 15 | 1,400 |
+| Threshold 1, the chosen rule | 2 | 53 | 1,400 |
+| Threshold 2 | 0 | 7 | 1,400 |
+| Threshold 1, 10 random checks | 2 | 52 | 1,900 |
+| Threshold 1, second opinion | 0 | 0 | 1,489 |
+
+Random checks do not earn their cost. Ten of them add 36% more solves and removed no silent VaR
+error. Threshold 2 left no silent VaR error either, but picking it now would be picking on the reporting
+dates. The second opinion did best, but the plan said that a variant cannot rescue a failed mark. It
+also has an advantage here: every error in these families was put into the network, and the closed
+form does not have it. It needs its own test before it becomes a default.
+
+## What still fails without a warning
+
+One hidden scenario is enough. When the network gives one of the true worst five scenarios a median
+P&L, VaR is wrong in 171 of 200 runs, by up to 43%, and the margin looks healthy in all of them.
+Raising the threshold changes nothing, because the hidden scenario is never repriced. Ten random
+checks found it in 3 of 171 runs, which is what chance gives: 10 of 475. The second opinion fixed all
+171, but none of them when the closed form hid the same scenario. Only full revaluation is safe
+against that.
+
+## The network is not what makes the screen exact
+
+The closed form alone, with no network, also gives the exact VaR in 200 of 200 runs with a fixed 25.
+Expected shortfall is wrong in one run. Its margin is below 1 in 108 runs, so it cannot show that it is
+right. The network buys a wide margin and an accurate VaR without any PDE, which the backtest needs.
+On these dates the screened VaR did not need it.
+
+## What to do with a low margin
+
+If the margin is below 1, reprice all 500 scenarios. This was worked out after seeing the results, so
+it has not had a fair test. On the runs above it would have left 1 silent wrong VaR and 15 silent
+wrong shortfalls, against 2 and 53 for the rule. It would have repriced 163 scenarios on average with
+wrong surrogates, against 94, and nothing extra with the included networks.

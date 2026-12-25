@@ -79,4 +79,6 @@ consent, and its disclaimers say the same about index values. So neither is incl
 | `results/backtest_daily.csv` | Daily P&L, VaR, and expected shortfall |
 | `results/backtest.json` | Exception counts and test p-values |
 | `results/explain.json` | Greeks, stress grid, VaR by name, and the largest VaR moves |
+| `results/screen_study.json` | The screen on wrong surrogates: every setting, family, and case |
+| `results/screen_timing.json` | The fixed and the settled screen timed side by side |
 | `results/study.json` | Slopes against prices at equal PDE cost |
