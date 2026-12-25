@@ -1,4 +1,4 @@
-"""Command line: python -m nlvar {fetch,label,train,study,validate,backtest,explain,figures}"""
+"""Command line: python -m nlvar COMMAND. Run with --help for the list of commands."""
 
 import argparse
 import json
@@ -9,16 +9,23 @@ import numpy as np
 import polars as pl
 import torch
 
-from . import book, data, pde, report, surrogate, var
+from . import book, data, pde, report, screen_study, surrogate, synthetic, var
 
 RESULTS = Path("results")
+DEMO = Path("synthetic_output")
 KIND = {name: kind for kind, name in surrogate.KINDS.items()}
 
 
 def record(name, payload):
     RESULTS.mkdir(exist_ok=True)
-    (RESULTS / f"{name}.json").write_text(json.dumps(payload, indent=1) + "\n")
-    print(json.dumps(payload, indent=1))
+    if RESULTS == DEMO:
+        payload = {"data": "SYNTHETIC, not market results", "result": payload}
+    text = json.dumps(payload, indent=1)
+    if RESULTS == DEMO:
+        for real, label in synthetic.LABELS.items():
+            text = text.replace(f'"{real}"', f'"{label}"')
+    (RESULTS / f"{name}.json").write_text(text + "\n")
+    print(text)
 
 
 def label(args):
@@ -26,7 +33,7 @@ def label(args):
     for kind, name in surrogate.KINDS.items():
         if args.kind and name != args.kind:
             continue
-        for part, size, seed in (("train", args.samples, 1), ("test", 2**14, 99)):
+        for part, size, seed in (("train", args.samples, 1), ("test", args.test_samples, 99)):
             z = surrogate.sample(kind, size, seed)
             np.savez(data.DATA / f"{name}_{part}.npz", z=z, y=surrogate.label(kind, z)[0])
 
@@ -146,6 +153,31 @@ def validate(args):
     })
 
 
+def screen(args):
+    """Test the settling rule on good and wrong surrogates. See docs/fallback.md."""
+    torch.set_num_threads(args.threads)
+    dates, state, shocks = market()
+    nets = surrogate.load()
+    check, tuning = screen_study.pick_days(len(shocks) - 1)
+    rows, setting = screen_study.tune(state, shocks, tuning, nets)
+    print("chosen", setting, flush=True)
+    stored = {}
+    for kind, name in surrogate.KINDS.items():
+        part = np.load(data.DATA / f"{name}_train.npz")
+        stored[kind] = part["z"], part["y"]
+    after = tuning[-1] + var.WINDOW
+    table = screen_study.report(state, shocks, check, nets, stored, setting, after)
+    table.write_parquet(data.DATA / "screen_study.parquet")
+    record("screen_study", {
+        "tuning_dates": [str(dates[tuning[0]]), str(dates[tuning[-1]])],
+        "disjoint_dates": int((check >= after).sum()), "chosen": setting, "tuning": rows,
+        "families": screen_study.group(table, ["family"]),
+        "families_disjoint_dates": screen_study.group(table.filter("disjoint"), ["family"]),
+        "cases": screen_study.group(table, ["family", "case", "size"]),
+        "live": screen_study.live(state, shocks, check, nets, setting),
+    })
+
+
 def backtest(_):
     """Daily 99% VaR against next-day P&L, plain and volatility-filtered."""
     nets = surrogate.load()
@@ -221,15 +253,43 @@ def explain(args):
 def figures(_):
     from .figures import draw
 
-    draw(RESULTS, Path("docs"))
+    if RESULTS == DEMO:
+        draw(RESULTS, RESULTS, "Synthetic data: ")
+    else:
+        draw(RESULTS, Path("docs"))
+
+
+def demo(args):
+    """The whole pipeline on the synthetic market, small enough for a laptop.
+
+    Everything goes to synthetic_output/, including the networks, so nothing here can touch the
+    included networks or the real results.
+    """
+    global RESULTS
+    RESULTS, data.DATA, surrogate.MODELS = DEMO, DEMO / "data", DEMO / "models"
+    data.DATA.mkdir(parents=True, exist_ok=True)
+    synthetic.read().write_parquet(data.DATA / "panel.parquet")
+    print("SYNTHETIC DATA. These are not market results.")
+    small = argparse.Namespace(samples=args.samples, test_samples=1024, steps=args.steps,
+                               threads=args.threads, dates=args.dates, moves=2, date=None)
+    small.kind = None
+    label(small)
+    for small.kind in KIND:
+        train(small)
+    validate(small)
+    backtest(small)
+    explain(small)
+    figures(small)
+    print(f"Synthetic results are in {DEMO}/")
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="nlvar", description=__doc__)
+    parser = argparse.ArgumentParser(prog="nlvar")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("fetch").set_defaults(run=lambda _: print(data.fetch()))
     sub = commands.add_parser("label")
     sub.add_argument("--samples", type=int, default=2**18)
+    sub.add_argument("--test-samples", type=int, default=2**14)
     sub.add_argument("--kind", choices=KIND)
     sub.set_defaults(run=label)
     sub = commands.add_parser("train")
@@ -244,12 +304,21 @@ def main():
     sub = commands.add_parser("validate")
     sub.add_argument("--dates", type=int, default=100)
     sub.set_defaults(run=validate)
+    sub = commands.add_parser("screen")
+    sub.add_argument("--threads", type=int, default=8)
+    sub.set_defaults(run=screen)
     commands.add_parser("backtest").set_defaults(run=backtest)
     sub = commands.add_parser("explain")
     sub.add_argument("--date", help="YYYY-MM-DD, default the last date")
     sub.add_argument("--moves", type=int, default=5)
     sub.set_defaults(run=explain)
     commands.add_parser("figures").set_defaults(run=figures)
+    sub = commands.add_parser("demo", help="run everything on the synthetic market")
+    sub.add_argument("--samples", type=int, default=2**14)
+    sub.add_argument("--steps", type=int, default=2_000)
+    sub.add_argument("--dates", type=int, default=5)
+    sub.add_argument("--threads", type=int, default=4)
+    sub.set_defaults(run=demo)
     args = parser.parse_args()
     args.run(args)
 

@@ -47,6 +47,27 @@ Any other source of adjusted closes works if the files have `time` and `close` c
   previous value is carried forward. This catches Cboe's AMZN index in March 2017, which printed
   5% to 10% for a week while the stock was quiet. Upward spikes are never removed.
 
+## Synthetic example data
+
+`examples/synthetic_panel.csv` is a made-up market, so that anyone can run the pipeline. It has
+1,100 days for five stocks and an index: a close, a 30-day implied volatility, and a short rate.
+It comes from a random number generator with a fixed seed, in `src/nlvar/synthetic.py`. Its
+parameters are round numbers chosen by hand and were not fitted to any market data. The names are
+STOCK_1 to STOCK_5 and INDEX, and the dates start in the year 2101, so no row can be taken for a
+real one. It has the same MIT licence as the code.
+
+`uv run python -m nlvar demo` labels a small training set, trains three small networks, and runs
+the validation, backtest, risk report, and figures on this market. It took one minute with six
+cores of an M4 Max. Everything goes to `synthetic_output/`, which is not in the repository, and
+every report there is marked as synthetic. The numbers say nothing about real markets, and the
+small networks are much less accurate than the included ones.
+
+`uv run python -m nlvar.synthetic` writes the file again.
+
+**Why not real data.** TradingView's terms do not allow its data to be passed on. Cboe's website
+terms allow one copy for personal, non-commercial use and forbid distribution without written
+consent, and its disclaimers say the same about index values. So neither is included.
+
 ## Included results
 
 | File | Contents |

@@ -17,7 +17,7 @@ def _style(ax):
     ax.set_axisbelow(True)
 
 
-def draw(source, target):
+def draw(source, target, note=""):
     target.mkdir(exist_ok=True)
     run = pl.read_csv(source / "backtest_daily.csv", try_parse_dates=True)
     dates, pnl, risk = (run[c].to_numpy() for c in ("date", "pnl", "var_filtered"))
@@ -29,7 +29,7 @@ def draw(source, target):
     label = f"Exceptions ({hit.sum()})"
     ax.scatter(dates[hit], pnl[hit], color=ORANGE, s=16, zorder=3, label=label)
     ax.set_ylabel("Thousand dollars", color=INK, fontsize=9)
-    ax.set_title("One-day VaR against next-day P&L", loc="left", color=INK, fontsize=12)
+    ax.set_title(note + "One-day VaR against next-day P&L", loc="left", color=INK, fontsize=12)
     ax.legend(frameon=False, fontsize=9, loc="lower right")
     _style(ax)
     fig.tight_layout()
@@ -45,7 +45,7 @@ def draw(source, target):
     ax.axhline(0, color=INK, linewidth=0.8)
     ax.set_xlabel("Full-revaluation 99% VaR, thousand dollars", color=INK, fontsize=9)
     ax.set_ylabel("VaR error, %", color=INK, fontsize=9)
-    ax.set_title("VaR error on each validation date", loc="left", color=INK, fontsize=12)
+    ax.set_title(note + "VaR error on each validation date", loc="left", color=INK, fontsize=12)
     ax.legend(frameon=False, fontsize=9)
     _style(ax)
     fig.tight_layout()
