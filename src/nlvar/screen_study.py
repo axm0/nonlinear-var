@@ -32,14 +32,14 @@ def pick_days(last):
     return check, pool[np.linspace(0, len(pool) - 1, TUNING).astype(int)]
 
 
-def revalue(pricer, state, shocks, days, scale=1.0):
+def revalue(pricer, state, shocks, days, scale=1.0, block=25):
     """P&L by day, scenario, and position."""
     out = []
-    for day in days:
-        moves = scale * var.scenarios(shocks, day)[None]
-        out.append(book.pnl(pricer, state.at([day]), moves[..., :len(NAMES)],
-                            moves[..., len(NAMES):])[0])
-    return np.array(out)
+    for part in np.split(days, range(block, len(days), block)):
+        moves = scale * np.stack([var.scenarios(shocks, day) for day in part])
+        out.append(book.pnl(pricer, state.at(part), moves[..., :len(NAMES)],
+                            moves[..., len(NAMES):]))
+    return np.concatenate(out)
 
 
 # Wrong surrogates ------------------------------------------------------------------------------
@@ -211,7 +211,7 @@ def tune(state, shocks, days, nets):
 
 
 def report(state, shocks, days, nets, stored, setting, after):
-    """Score the chosen setting and fixed budgets on the validation dates, case by case."""
+    """Score the chosen setting and fixed budgets on the validation dates, then time them."""
     exact = revalue(book.full_pricer, state, shocks, days)
     second = revalue(surrogate.closed_form, state, shocks, days)
     good = revalue(with_nets(nets), state, shocks, days)
@@ -242,24 +242,29 @@ def report(state, shocks, days, nets, stored, setting, after):
                 pl.lit(family).alias("family"), pl.lit(case).alias("case"),
                 pl.lit(size).alias("size"), pl.lit(seed).alias("seed"), pl.lit(rule).alias("rule")))
         print(family, case, size, seed, flush=True)
-    return pl.concat(tables).with_columns((pl.col("day") >= after).alias("disjoint"))
+    table = pl.concat(tables).with_columns((pl.col("day") >= after).alias("disjoint"))
+    return table, live(state, shocks, days, nets, setting, exact)
 
 
-def live(state, shocks, days, nets, setting):
-    """Run both screens with the real PDE calls: exact dates and seconds, side by side."""
+def live(state, shocks, days, nets, setting, exact):
+    """Run both screens with the real PDE calls: exact runs and seconds, side by side.
+
+    Full revaluation is timed on every tenth day only.
+    """
     fast = with_nets(nets)
     second = surrogate.closed_form if setting["opinion"] else None
     clock = dict.fromkeys(("full", "fixed", "settled"), 0.0)
-    exact = dict.fromkeys(("fixed", "settled"), 0)
-    margins = []
-    for day in days:
+    right = dict.fromkeys(("fixed", "settled"), 0)
+    margins, timed = [], days[::10]
+    for d, day in enumerate(days):
         moves = var.scenarios(shocks, day)[None]
         inputs = state.at([day]), moves[..., :len(NAMES)], moves[..., len(NAMES):]
-        start = perf_counter()
-        legs = book.pnl(book.full_pricer, *inputs)[0]
-        clock["full"] += perf_counter() - start
+        if day in timed:
+            start = perf_counter()
+            book.pnl(book.full_pricer, *inputs)
+            clock["full"] += (perf_counter() - start) * len(days) / len(timed)
         for pick in BOOKS.values():
-            true = np.array(var.tail(legs[:, pick].sum(-1)))
+            true = np.array(var.tail(exact[d][:, pick].sum(-1)))
             for name in ("fixed", "settled")[:: 1 if day % 2 else -1]:  # take turns at going first
                 start = perf_counter()
                 if name == "fixed":
@@ -269,10 +274,10 @@ def live(state, shocks, days, nets, setting):
                                             threshold=setting["threshold"],
                                             checks=setting["checks"])
                 clock[name] += (perf_counter() - start) / len(BOOKS)
-                exact[name] += int((np.abs(np.array(risk[:2]) / true - 1) < 1e-9).all())
+                right[name] += int((np.abs(np.array(risk[:2]) / true - 1) < 1e-9).all())
                 if name == "settled":
                     margins.append(risk.margin)
-    return {"runs": len(days) * len(BOOKS), "exact": exact, "min_margin": min(margins),
+    return {"runs": len(days) * len(BOOKS), "exact": right, "min_margin": min(margins),
             "settled_over_fixed_time": clock["settled"] / clock["fixed"],
             "full_over_settled_time": clock["full"] / clock["settled"]}
 

@@ -166,7 +166,7 @@ def screen(args):
         part = np.load(data.DATA / f"{name}_train.npz")
         stored[kind] = part["z"], part["y"]
     after = tuning[-1] + var.WINDOW
-    table = screen_study.report(state, shocks, check, nets, stored, setting, after)
+    table, timing = screen_study.report(state, shocks, check, nets, stored, setting, after)
     table.write_parquet(data.DATA / "screen_study.parquet")
     record("screen_study", {
         "tuning_dates": [str(dates[tuning[0]]), str(dates[tuning[-1]])],
@@ -174,7 +174,7 @@ def screen(args):
         "families": screen_study.group(table, ["family"]),
         "families_disjoint_dates": screen_study.group(table.filter("disjoint"), ["family"]),
         "cases": screen_study.group(table, ["family", "case", "size"]),
-        "live": screen_study.live(state, shocks, check, nets, setting),
+        "live": timing,
     })
 
 
