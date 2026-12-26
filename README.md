@@ -15,15 +15,20 @@ project keeps the full-revaluation answer and removes most of the work.
 
 | 100 dates, 2017 to 2026, 500 scenarios each | PDE solves per date | Time per date | Mean VaR error | Worst VaR error |
 |---|---:|---:|---:|---:|
-| Full PDE revaluation | 25,150 | 3,048 ms | reference | reference |
+| Full PDE revaluation | 25,150 | 3,214 ms | reference | reference |
 | *One method alone* | | | | |
 | Delta-gamma-vega-theta | 300 | 131 ms | 8.2% | 37.4% |
-| Closed forms, no network | 0 | not timed | 8.2% | 23.1% |
-| 5 by 3 spot-volatility grid per option, no network | 900 | not timed | 0.98% | 5.3% |
+| Closed forms, no network | 0 | 7 ms | 8.2% | 23.1% |
+| 5 by 3 spot-volatility grid per option, no network | 900 | 205 ms | 0.98% | 5.3% |
+| The same solver on a 100 by 12 grid, not 400 by 100 | 25,150, coarser | 146 ms | 0.31% | 2.2% |
+| The same solver on a 200 by 25 grid | 25,150, coarser | 495 ms | 0.11% | 0.62% |
 | Closed forms plus network | 0 | 20 ms | 0.27% | 1.54% |
 | *Ranking, then PDE on the worst 25* | | | | |
-| Ranked by the closed forms, no network | 1,400 | not timed | 0, on all 100 dates | 0 |
-| **Ranked with the network** | **1,400** | **267 ms, 11.4x faster** | **0, on all 100 dates** | **0** |
+| Ranked by the closed forms, no network | 1,400 | 268 ms, 12.0x faster | 0, on all 100 dates | 0 |
+| Ranked with the network | 1,400 | 279 ms, 11.6x faster | 0, on all 100 dates | 0 |
+
+The speedup comes from repricing 25 scenarios instead of 500, not from the network. Ranking with the
+closed forms alone is just as fast.
 
 Index variance swaps have a closed form and carry much of the risk, which flatters every method.
 On the stock options alone the Greeks expansion is off by 13.8% on average and 55.9% at worst, the
@@ -32,7 +37,9 @@ network by 0.45% and 1.39%, and both screened results are still exact on all 100
 The book is made up, and every price is a model price. "Exact" means equal to full revaluation with the
 same solver. The Greeks expansion has no spot-volatility cross term. Adding it changes little: 8.4%
 instead of 8.2%.
-Timings are from an Apple M4 Max using all CPU cores for every method.
+Timings are from an Apple M4 Max using all CPU cores for every method. `nlvar time-methods` runs all of
+them in turn on 20 of the dates, five times. The table has the median run. Other programs were running,
+but no method's five runs differed by more than 5%.
 
 ![VaR error on each validation date](docs/var_error.png)
 
@@ -56,9 +63,11 @@ Greeks and the grids were new on these dates. Each ranker has 200 runs, 100 date
   the grids got everything right with 54% to 89% more solves and no training.
 - **The network gives a wider margin.** The margin, explained below, is the warning that a screened
   result may be wrong. With the closed forms it is below 1 in 108 of 200 runs although every VaR is right.
-- **Without repricing, the network was the most accurate.** Its mean error is 0.27%, against 0.48% for
-  the 5 by 5 grid, which needs 1,400 solves per date. I did not tune the grid. The network's training
-  prices took 786,432 solves, as many as the 5 by 3 grid needs for 874 dates.
+- **Without repricing, the network was the most accurate of these rankers, but not of everything I
+  tried.** Its mean error is 0.27%, against 0.48% for the 5 by 5 grid, which needs 1,400 solves per date.
+  I did not tune the grid. The solver itself on a coarser grid, 200 by 25 steps, is off by only 0.11%
+  and needs no training. It takes 25 times as long as the network. I added that comparison later. The
+  network's training prices took 786,432 solves, as many as the 5 by 3 grid needs for 874 dates.
 
 [docs/baselines.md](docs/baselines.md) has the plan and all results, including larger shocks.
 
@@ -213,6 +222,7 @@ cd nonlinear-var
 uv sync
 uv run pytest
 uv run python -m nlvar demo
+uv run python -m nlvar time-methods --synthetic   # the timings, on the synthetic market
 ```
 
 To rerun the real results, put the five price files in `data/tradingview/` as described in
@@ -225,6 +235,8 @@ uv run python -m nlvar backtest
 uv run python -m nlvar explain --date 2025-04-09
 uv run python -m nlvar figures
 uv run python -m nlvar baselines    # rankers that need no network, against the network
+uv run python -m nlvar coarse-solver  # the same solver on coarser grids, about 6 minutes
+uv run python -m nlvar time-methods   # the times in the first table, about 8 minutes
 uv run python -m nlvar checks       # solver error and expected shortfall; needs no market data
 
 # Optional: train the networks again

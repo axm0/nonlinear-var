@@ -189,3 +189,21 @@ def test_var_is_exact_once_the_true_worst_five_are_repriced():
         risk, shortfall = baselines.screened(rough, exact, budget)
         assert (risk == var.tail(exact)[0]) == (budget >= row["depth_var"])
         assert np.isclose(shortfall, var.tail(exact)[1], rtol=1e-12) == (budget >= row["depth_es"])
+
+
+def test_a_coarser_solver_is_close_and_finer_is_closer():
+    ret, dvol = shocks(100, seed=10)
+    exact = book.pnl(book.full_pricer, STATE, ret, dvol)
+    gaps = [np.abs(book.pnl(baselines.coarse(name), STATE, ret, dvol) - exact).mean()
+            for name in ("solver 200x25", "solver 100x12")]
+    assert 0 < gaps[0] < gaps[1] < 1e-3 * book.NOTIONAL
+
+
+def test_every_method_is_timed_on_every_repeat():
+    rng = np.random.default_rng(11)
+    moves = rng.standard_normal((var.WINDOW + 2, 2 * len(NAMES))) * 0.02
+    state = book.State(*(np.repeat(x, len(moves) + 1, 0) for x in STATE))
+    spent = baselines.clock(state, moves, np.array([var.WINDOW, var.WINDOW + 1]),
+                            surrogate.load(), 2)
+    assert all(ms.shape == (2,) and (ms > 0).all() for ms in spent.values())
+    assert min(spent["full"]) > max(spent["closed forms, then 25"])

@@ -1,6 +1,7 @@
 """Rankers that need no trained network. The plan and the results are in docs/baselines.md."""
 
 from itertools import product
+from time import perf_counter
 
 import numpy as np
 import polars as pl
@@ -19,6 +20,8 @@ EXTRA = {"networks": 0, "closed forms": 0, "greeks": 5 * SCENARIO_SOLVES,
 BUDGET = 25
 SAME_COST = TODAY_SOLVES + BUDGET * SCENARIO_SOLVES  # what the network screen spends
 SCALES = (1, 2, 3)
+# The full solver on fewer (space, time) steps than its 400 by 100.
+COARSE = {"solver 200x25": (200, 25), "solver 100x12": (100, 12)}
 
 
 def solves_alone(method):
@@ -45,6 +48,12 @@ def basis(x, at):
         if i != j:
             out[..., i] *= (at - x[:, None, j]) / (x[:, None, i] - x[:, None, j])
     return out
+
+
+def coarse(name):
+    """The full pricer on a coarser grid, as a pricer for the book."""
+    n, m = COARSE[name]
+    return lambda kind, *inputs: pde.price(kind, *inputs, book.STOCK, n=n, m=m)
 
 
 def closed(kind, *inputs):
@@ -124,8 +133,9 @@ def score(rough, exact, method):
               / np.abs(exact[keep] - rough[keep]).max())
     row = {"margin": margin, "depth_var": int(place[: var.VAR_RANK].max()),
            "depth_es": int(place.max())}
-    budgets = {"alone": 0, "fixed": BUDGET,
-               "same_cost": (SAME_COST - TODAY_SOLVES - EXTRA[method]) // SCENARIO_SOLVES}
+    budgets = {"alone": 0, "fixed": BUDGET}
+    if method in EXTRA:  # coarse solves cost less than full ones, so they have no count there
+        budgets["same_cost"] = (SAME_COST - TODAY_SOLVES - EXTRA[method]) // SCENARIO_SOLVES
     for name, budget in budgets.items():
         gap = np.abs(np.array(screened(rough, exact, budget)) / truth - 1)
         row |= {f"{name}_var_error": gap[0], f"{name}_es_error": gap[1]}
@@ -176,6 +186,71 @@ def summary(table):
             "var_error_max": part["same_cost_var_error"].max()}
         out.append(row)
     return out
+
+
+def compare_coarse(state, shocks, days):
+    """One row per day, book, and coarse grid."""
+    rows = []
+    for day in days:
+        moves = var.scenarios(shocks, day)[None]
+        inputs = state.at([day]), moves[..., :len(NAMES)], moves[..., len(NAMES):]
+        exact = book.pnl(book.full_pricer, *inputs)[0]
+        for name in COARSE:
+            rough = book.pnl(coarse(name), *inputs)[0]
+            rows += [{"day": int(day), "scope": scope, "method": name}
+                     | score(*(x[:, legs].sum(-1) for x in (rough, exact)), name)
+                     for scope, legs in BOOKS.items()]
+    return pl.DataFrame(rows)
+
+
+def coarse_summary(table):
+    """Errors without repricing by book, and counts after repricing the worst 25."""
+    out = {}
+    for (method,), part in table.group_by(["method"], maintain_order=True):
+        out[method] = {"alone": {
+            scope: {f"{r}_error_{f}": getattr(sub[f"alone_{r}_error"], f)()
+                    for r in ("var", "es") for f in ("mean", "max")}
+            for (scope,), sub in part.group_by(["scope"], maintain_order=True)},
+            "worst_25_repriced": {
+                "runs": len(part), "wrong_var": int((part["fixed_var_error"] > 1e-9).sum()),
+                "wrong_es": int((part["fixed_es_error"] > 1e-9).sum()),
+                "margin_below_1": int((part["margin"] < 1).sum()),
+                "min_margin": part["margin"].min()}}
+    return out
+
+
+def clock(state, shocks, days, nets, repeats):
+    """Milliseconds per date of each method, one list entry per repeat.
+
+    Every method runs on a date before the next date starts, and the order is reversed from one
+    date to the next, so a change in the machine's load reaches all of them.
+    """
+    full, fast = book.full_pricer, with_nets(nets)
+
+    def grid(*inputs):
+        return grid_pnl(full, *inputs, book.today(full, inputs[0]), GRIDS["grid 5x3"])
+
+    methods = {
+        "full": lambda *x: book.pnl(full, *x),
+        "greeks": lambda *x: book.taylor_pnl(full, *x),
+        "closed forms": lambda *x: book.pnl(surrogate.closed_form, *x),
+        "grid 5x3": grid,
+        **{name: lambda *x, name=name: book.pnl(coarse(name), *x) for name in COARSE},
+        "networks": lambda *x: book.pnl(fast, *x),
+        "closed forms, then 25": lambda *x: var.screened_tail(surrogate.closed_form, *x),
+        "networks, then 25": lambda *x: var.screened_tail(fast, *x),
+    }
+    spent = {name: np.zeros(repeats) for name in methods}
+    for repeat in range(-1, repeats):  # the first pass compiles and is not counted
+        for i, day in enumerate(days if repeat >= 0 else days[:1]):
+            moves = var.scenarios(shocks, day)[None]
+            inputs = state.at([day]), moves[..., :len(NAMES)], moves[..., len(NAMES):]
+            for name in list(methods)[:: 1 if (i + repeat) % 2 else -1]:
+                start = perf_counter()
+                methods[name](*inputs)
+                if repeat >= 0:
+                    spent[name][repeat] += perf_counter() - start
+    return {name: 1e3 * total / len(days) for name, total in spent.items()}
 
 
 def daily(state, shocks, days, realised, network_var, block=16):

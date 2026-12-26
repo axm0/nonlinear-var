@@ -193,6 +193,52 @@ def compare(args):
         daily["var_filtered"].to_numpy())})
 
 
+def synthetic_market():
+    """Use the made-up market, and write to synthetic_output/ instead of results/."""
+    global RESULTS
+    RESULTS, data.DATA = DEMO, DEMO / "data"
+    data.DATA.mkdir(parents=True, exist_ok=True)
+    synthetic.read().write_parquet(data.DATA / "panel.parquet")
+    print("SYNTHETIC DATA. These are not market results.")
+
+
+def coarse_solver(args):
+    """The same solver on coarser grids, as a rival for the networks. See docs/baselines.md."""
+    if args.synthetic:
+        synthetic_market()
+    dates, state, shocks = market()
+    days = np.linspace(var.WINDOW, len(shocks) - 1, args.dates).astype(int)
+    table = baselines.compare_coarse(state, shocks, days)
+    pl.DataFrame({"date": dates[table["day"].to_numpy()]}).hstack(table.drop("day")).write_csv(
+        RESULTS / "coarse_solver_runs.csv", float_precision=6)
+    summary = baselines.coarse_summary(table)
+    record("coarse_solver", {"dates": len(days), "methods": summary})
+    for name, row in summary.items():
+        print(f"{name}: mean VaR error {row['alone']['book']['var_error_mean']:.2%}, "
+              f"wrong VaR after repricing 25 in {row['worst_25_repriced']['wrong_var']} of "
+              f"{row['worst_25_repriced']['runs']} runs")
+
+
+def time_methods(args):
+    """Time every method of the README's first table side by side."""
+    if args.synthetic:
+        synthetic_market()
+    _, state, shocks = market()
+    days = np.linspace(var.WINDOW, len(shocks) - 1, args.dates).astype(int)
+    spent = baselines.clock(state, shocks, days, surrogate.load(), args.repeats)
+    rows = {}
+    for name, ms in spent.items():
+        faster = spent["full"] / ms
+        rows[name] = {"ms_per_date": float(np.median(ms)), "runs_ms": ms.round(2).tolist(),
+                      "speedup": float(np.median(faster)),
+                      "speedup_range": [float(faster.min()), float(faster.max())]}
+        print(f"{name:<22} {np.median(ms):8.1f} ms ({ms.min():.1f} to {ms.max():.1f}), "
+              f"{np.median(faster):.1f}x ({faster.min():.1f} to {faster.max():.1f})")
+    record("method_timing", {
+        "dates": len(days), "repeats": args.repeats, "numba_threads": numba.get_num_threads(),
+        "torch_threads": torch.get_num_threads(), "methods": rows})
+
+
 def fresh_seeds(args):
     """The noise family of the fallback study again, with seeds that were not used for tuning."""
     torch.set_num_threads(args.threads)
@@ -338,11 +384,8 @@ def demo(args):
     Everything goes to synthetic_output/, including the networks, so nothing here can touch the
     included networks or the real results.
     """
-    global RESULTS
-    RESULTS, data.DATA, surrogate.MODELS = DEMO, DEMO / "data", DEMO / "models"
-    data.DATA.mkdir(parents=True, exist_ok=True)
-    synthetic.read().write_parquet(data.DATA / "panel.parquet")
-    print("SYNTHETIC DATA. These are not market results.")
+    synthetic_market()
+    surrogate.MODELS = DEMO / "models"
     small = argparse.Namespace(samples=args.samples, test_samples=1024, steps=args.steps,
                                threads=args.threads, dates=args.dates, moves=2, date=None)
     small.kind = None
@@ -389,6 +432,14 @@ def main():
     sub.add_argument("--threads", type=int, default=8)
     sub.set_defaults(run=screen)
     commands.add_parser("baselines").set_defaults(run=compare)
+    for name, run, dates in (("coarse-solver", coarse_solver, 100),
+                             ("time-methods", time_methods, 20)):
+        sub = commands.add_parser(name)
+        sub.add_argument("--dates", type=int, default=dates)
+        sub.add_argument("--synthetic", action="store_true", help="use the made-up market")
+        if run is time_methods:
+            sub.add_argument("--repeats", type=int, default=5)
+        sub.set_defaults(run=run)
     sub = commands.add_parser("fresh-seeds")
     sub.add_argument("--seeds", type=int, nargs="+", default=list(range(100, 106)))
     sub.add_argument("--threads", type=int, default=8)

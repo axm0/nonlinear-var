@@ -1,0 +1,51 @@
+{
+ "dates": 100,
+ "methods": {
+  "solver 200x25": {
+   "alone": {
+    "book": {
+     "var_error_mean": 0.0011307219928629309,
+     "var_error_max": 0.006201559569970039,
+     "es_error_mean": 0.0005948485521389368,
+     "es_error_max": 0.0026630986578854987
+    },
+    "stock_options": {
+     "var_error_mean": 0.0016908628625243026,
+     "var_error_max": 0.00769158274815096,
+     "es_error_mean": 0.0008467652565912431,
+     "es_error_max": 0.003874585277377607
+    }
+   },
+   "worst_25_repriced": {
+    "runs": 200,
+    "wrong_var": 0,
+    "wrong_es": 0,
+    "margin_below_1": 0,
+    "min_margin": 21.70516202079892
+   }
+  },
+  "solver 100x12": {
+   "alone": {
+    "book": {
+     "var_error_mean": 0.0031273568443005184,
+     "var_error_max": 0.02221065707461356,
+     "es_error_mean": 0.0012795419419085873,
+     "es_error_max": 0.005714881976556452
+    },
+    "stock_options": {
+     "var_error_mean": 0.005207683273080625,
+     "var_error_max": 0.01798633602854527,
+     "es_error_mean": 0.001935510485784412,
+     "es_error_max": 0.009965521048958204
+    }
+   },
+   "worst_25_repriced": {
+    "runs": 200,
+    "wrong_var": 0,
+    "wrong_es": 0,
+    "margin_below_1": 0,
+    "min_margin": 5.0959705822583485
+   }
+  }
+ }
+}

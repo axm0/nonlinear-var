@@ -66,7 +66,9 @@ on the real dates.
 
 **The screen does not need the network.** Both grids got every VaR and shortfall right after repricing
 25, and the closed forms got every VaR right and missed one shortfall. **For a VaR without repricing,
-no simple method matched the network.** The 5 by 5 grid came closest, with about 1.7 times its error.
+no simple method in the plan matched the network.** The 5 by 5 grid came closest, with about 1.7 times
+its error. The solver on a coarser grid, which I [added later](#added-later-the-same-solver-on-a-coarser-grid),
+did match it.
 
 ## No repricing
 
@@ -174,9 +176,48 @@ All three pass both tests, so the backtest's conclusion does not depend on the n
 VaR is off by several percent on a typical day, and the backtest is too coarse to notice. The grid's
 solves for all 2,450 days equal about 88 dates of full revaluation.
 
+## Added later: the same solver on a coarser grid
+
+The plan left out an obvious rival: the full solver with fewer steps. I added it after all the results
+above, and I had already seen its errors once before writing this section, so this is not a blind test.
+It has two settings, 200 space and 25 time steps, and 100 and 12, instead of 400 and 100. I tried two
+others first and left them out: 100 by 25 was off by 0.43% on average and 3.3% at worst, and 50 by 12 by
+2.4% on average on ten dates.
+
+| 100 dates | Book, mean / worst | Stock options, mean / worst | Time per date |
+|---|---:|---:|---:|
+| Included networks | 0.27% / 1.5% | 0.45% / 1.4% | 20 ms |
+| Solver, 200 by 25 | 0.11% / 0.62% | 0.17% / 0.77% | 495 ms |
+| Solver, 100 by 12 | 0.31% / 2.2% | 0.52% / 1.8% | 146 ms |
+
+By the plan's rule the 200 by 25 solver matches the network without repricing, and beats it. The 100 by 12
+solver just misses. Both also ranked well enough that repricing the worst 25 gave every VaR and shortfall
+right in all 200 runs, with smallest margins of 21.7 and 5.1 against the network's 3.8. They need no
+training. What the network has left is speed: it takes 20 ms per date.
+
+`uv run python -m nlvar coarse-solver` makes these errors
+([`results/coarse_solver.json`](../results/coarse_solver.json), by run in
+[`results/coarse_solver_runs.csv`](../results/coarse_solver_runs.csv)).
+
+## Time
+
+`uv run python -m nlvar time-methods` runs every method in turn on 20 of the dates, five times, on an Apple
+M4 Max with all cores ([`results/method_timing.json`](../results/method_timing.json)). The order is
+reversed from one date to the next. The table has the median of the five runs and the range.
+
+| Method | Time per date | Faster than full revaluation |
+|---|---:|---:|
+| Full revaluation | 3,214 ms (3,152 to 3,242) | |
+| Closed forms, then the worst 25 | 268 ms (263 to 269) | 12.0x (12.0 to 12.1) |
+| Networks, then the worst 25 | 279 ms (275 to 280) | 11.6x (11.5 to 11.6) |
+
+The speedup comes from repricing 25 scenarios instead of 500. The network does not add to it. Both
+commands accept `--synthetic`, which uses the made-up market and needs no price files.
+
 ## What the network adds
 
-- A VaR with no solver call for a new date, within 0.27% on average. The closed forms are off by 8.2%.
+- A VaR in 20 ms with no solver call for a new date, within 0.27% on average. The closed forms take 7 ms
+  and are off by 8.2%. A coarser solver is closer but takes 495 ms.
 - A margin that stays above 1 on every date at the same 1,400 solves. With the closed forms the margin
   is below 1 in about half of the runs, so the result is right but nothing shows it. The 5 by 3 grid also
   keeps the margin above 1, for 54% more solves and no training.
