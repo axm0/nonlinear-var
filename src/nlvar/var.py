@@ -47,12 +47,17 @@ def screened_tail(fast, state, ret, dvol, budget=25, legs=slice(None)):
     by the largest fast-pricer error seen on the repriced set. Above 1, no excluded scenario
     could enter the tail unless its error were worse than any observed. `legs` selects positions.
     """
+    if min(budget, ret.shape[1]) < ES_COUNT:
+        raise ValueError(f"expected shortfall needs at least {ES_COUNT} scenarios and budget")
     rough = book.pnl(fast, state, ret, dvol)[..., legs].sum(-1)[0]
     order = np.argsort(rough)
     keep = order[:budget]
     exact = book.pnl(book.full_pricer, state, ret[:, keep], dvol[:, keep])[..., legs].sum(-1)[0]
+    if len(keep) == len(rough):
+        return (*tail(exact), np.inf)
     boundary = np.sort(exact)[ES_COUNT - 1]
-    margin = (rough[order[budget]] - boundary) / np.abs(exact - rough[keep]).max()
+    error = np.abs(exact - rough[keep]).max()
+    margin = (rough[order[budget]] - boundary) / error if error else np.inf
     return (*tail(exact), margin)
 
 

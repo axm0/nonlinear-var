@@ -207,3 +207,18 @@ def test_every_method_is_timed_on_every_repeat():
                             surrogate.load(), 2)
     assert all(ms.shape == (2,) and (ms > 0).all() for ms in spent.values())
     assert min(spent["full"]) > max(spent["closed forms, then 25"])
+
+
+@pytest.mark.parametrize("budget", [12, 25])
+def test_screening_all_scenarios(budget):
+    ret, dvol = shocks(12)
+    expected = var.tail(book.pnl(book.full_pricer, STATE, ret, dvol).sum(-1)[0])
+    *actual, margin = var.screened_tail(book.full_pricer, STATE, ret, dvol, budget=budget)
+    assert actual == pytest.approx(expected)
+    assert margin == np.inf
+
+
+def test_screening_rejects_incomplete_tail():
+    ret, dvol = shocks(20)
+    with pytest.raises(ValueError, match="at least 12"):
+        var.screened_tail(book.full_pricer, STATE, ret, dvol, budget=11)
